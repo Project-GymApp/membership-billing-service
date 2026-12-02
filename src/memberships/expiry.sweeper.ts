@@ -51,8 +51,14 @@ export class ExpirySweeper {
       for (const due of rows) {
         const done = await withTenant(due.tenant_id, async (tx) => {
           const changed = await expireIfDue(tx, due.tenant_id, due.membership_id);
-          // Already expired or ended elsewhere: close the row all the same.
-          if (!changed) await tx.query('UPDATE expiry_schedule SET done_at = now() WHERE membership_id = $1 AND done_at IS NULL', [due.membership_id]);
+          // Already expired or ended elsewhere: close its row. An ACTIVE one not yet past its end stays open, for readiness to see.
+          if (!changed) {
+            await tx.query(
+              `UPDATE expiry_schedule SET done_at = now() WHERE membership_id = $1 AND done_at IS NULL
+                 AND EXISTS (SELECT 1 FROM memberships WHERE id = $1 AND status <> 'ACTIVE')`,
+              [due.membership_id],
+            );
+          }
           return changed;
         });
         if (done) {
