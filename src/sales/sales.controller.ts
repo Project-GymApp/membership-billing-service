@@ -1,0 +1,50 @@
+import { Body, Controller, Get, Headers, HttpCode, Param, ParseUUIDPipe, Post, Query, Req, Res } from '@nestjs/common';
+import type { Response } from 'express';
+import { type AuthenticatedRequest, RequiresPermission } from '../security/session.guard';
+import { BranchPlansQueryDto, EnrollDto, PayDto, QuoteDto, RenewDto } from './dto/sales.dto';
+import type { Stored } from './idempotency';
+import { requireKey } from './idempotency';
+import { SalesService } from './sales.service';
+
+/** contracts/staff-api.md - selling. `sales.write`; the gym is always the session's. */
+@Controller('api/v1')
+export class SalesController {
+  constructor(private readonly sales: SalesService) {}
+
+  @Get('branches/:branchId/plans')
+  @RequiresPermission('sales.write')
+  branchPlans(@Param('branchId', ParseUUIDPipe) branchId: string, @Query() q: BranchPlansQueryDto, @Req() req: AuthenticatedRequest) {
+    return this.sales.branchPlans(req.auth, branchId, q.limit, q.cursor);
+  }
+
+  @Post('quotes')
+  @HttpCode(200)
+  @RequiresPermission('sales.write')
+  quote(@Body() dto: QuoteDto, @Req() req: AuthenticatedRequest) {
+    return this.sales.quote(req.auth, dto);
+  }
+
+  @Post('enrollments')
+  @RequiresPermission('sales.write')
+  async enroll(@Body() dto: EnrollDto, @Headers('idempotency-key') key: string | undefined, @Req() req: AuthenticatedRequest, @Res({ passthrough: true }) res: Response) {
+    return answer(res, await this.sales.enroll(req.auth, dto, requireKey(key)));
+  }
+
+  @Post('renewals')
+  @RequiresPermission('sales.write')
+  async renew(@Body() dto: RenewDto, @Headers('idempotency-key') key: string | undefined, @Req() req: AuthenticatedRequest, @Res({ passthrough: true }) res: Response) {
+    return answer(res, await this.sales.renew(req.auth, dto, requireKey(key)));
+  }
+
+  @Post('payments')
+  @RequiresPermission('sales.write')
+  async pay(@Body() dto: PayDto, @Headers('idempotency-key') key: string | undefined, @Req() req: AuthenticatedRequest, @Res({ passthrough: true }) res: Response) {
+    return answer(res, await this.sales.pay(req.auth, dto, requireKey(key)));
+  }
+}
+
+/** A repeated key returns the first answer exactly, status included. */
+function answer(res: Response, stored: Stored): unknown {
+  res.status(stored.status);
+  return stored.body;
+}

@@ -1,0 +1,29 @@
+# Local development: this service's database and the platform broker.
+# The full platform (every service together) is Virtue SaaS's platform/compose.yaml.
+services:
+  postgres:
+    image: postgres:17-alpine
+    ports:
+      - "5438:5432"
+    environment:
+      POSTGRES_DB: billing
+      POSTGRES_USER: billing_owner
+      POSTGRES_PASSWORD: owner_password
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "billing_owner", "-d", "billing"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+  rabbitmq:
+    image: rabbitmq:4-management-alpine
+    ports:
+      - "5672:5672"
+      - "15672:15672"
+    environment:
+      RABBITMQ_DEFAULT_USER: virtue
+      RABBITMQ_DEFAULT_PASS: virtue
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
