@@ -1,0 +1,81 @@
+# Virtue Membership & Billing Service
+
+The gym's money with its clients: an enrollment that records the enrollment, the first membership, its
+charges and the payment in one transaction or not at all; renewals paid now or on account; automatic
+expiry; payments with receipts; the gym's payment methods. Staff use a `/api/v1` API; Reporting reads
+C14-C16.
+
+Specification: `specs/008-membership-billing` in the Virtue SaaS repository (`spec.md`, `plan.md`,
+`research.md` R-401-R-416, `data-model.md`, `contracts/`, `quickstart.md`).
+
+## Architecture
+
+NestJS 11 on Node 24 · PostgreSQL through `pg` (no ORM) · RabbitMQ through `amqplib` · `jose` ·
+`@nestjs/config`, `class-validator`, `@nestjs/terminus`, `prom-client`.
+
+| Port | Surface |
+|---|---|
+| `8087` | `/api/v1` (staff sessions, five permissions) · `/internal/v1` C14-C16 (C21 service tokens, audience `billing`) |
+| `8187` | `/health/live`, `/health/ready` (own database; no membership overdue for expiry by 10 minutes), `/metrics` |
+
+```text
+src/
+  sales/            quotes, enrollments, renewals, payments; idempotency; one transaction per sale
+  memberships/      reads, authorized branches, ending; the expiry sweeper; shared records
+  charges/          outstanding and overdue, voiding, payment reads, receipts
+  payment-methods/  the gym's payment methods
+  reporting/        C14-C16
+  clients/          People C2, Organization C5/C6/C18, Catalog C8/C9; this service's own C21 tokens
+  pricing/          money in cents, discounts, membership end dates
+  security/  messaging/ (exchange virtue.billing)  database/  health/  observability/  common/  config/
+migrations/         001 roles · 002 payment methods · 003 memberships · 004 charges, payments, receipts
+                    005 idempotency · 006 outbox, expiry schedule
+```
+
+## What this service must never have
+
+1. **Half a sale.** An enrollment, a renewal paid now and a settlement each write everything in one
+   transaction after every external fact is in hand; any failure leaves nothing.
+   `tests/integration/enrollment-atomicity.spec.ts` fails each write in turn.
+2. **A race the database does not settle.** One enrollment per client, one active membership, one
+   pending renewal, a charge paid once, only renewals unpaid - each a constraint (research R-402).
+3. **A call to another service inside a transaction** (001 FR-242). `tests/architecture/`.
+4. **A DELETE** - in a grant, a statement or a route.
+5. **An amount nobody was shown.** A sale carries the total the receptionist confirmed; a different
+   one is `409 amount-changed` with the real figures.
+6. **A renewal paid while the current membership is active** (Clarification Q1).
+
+## Local development
+
+```bash
+pnpm install
+docker compose up -d          # PostgreSQL on 5438, RabbitMQ on 5672
+cp .env.example .env          # and put this service's private key at keys/billing.pem
+pnpm migrate
+pnpm start:dev
+```
+
+With the other services: Virtue SaaS `platform/README.md`, which also generates the key pair and gives
+Auth its public half. The five permissions come from Auth's migration 008; the C21 grants from Auth's
+`grants.ts`.
+
+### Tests
+
+```bash
+TEST_DB_URL=postgres://billing_owner:owner_password@127.0.0.1:55440/billing \
+TEST_AMQP_URL=amqp://virtue:virtue@127.0.0.1:5672/ pnpm test
+```
+
+Use `127.0.0.1`, not `localhost` (IPv6 on Windows). People, Organization, Catalog and Auth are local
+stand-ins (`tests/support/`); the Audit-compatibility test reads `AUDIT_REPO` (default sibling).
+
+## Bounds
+
+| Bound | Value |
+|---|---|
+| Enrollment confirmed | under 3 s (four outbound reads in parallel) |
+| Membership expired after its end | within one sweep (`EXPIRY_INTERVAL_MS`, 60 s); 15 minutes promised |
+| People, Organization, Catalog | 2 s per attempt, two retries; no answer refuses the sale `503` |
+| Service token | 5 minutes, renewed a minute early, cached per audience |
+
+Operations: [`docs/operations.md`](docs/operations.md). Security notes: [`SECURITY.md`](SECURITY.md).

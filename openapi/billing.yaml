@@ -1,0 +1,306 @@
+openapi: 3.1.0
+info:
+  title: Virtue Membership & Billing Service
+  version: 1.0.0
+  description: >
+    The gym's money with its clients (specs/008-membership-billing): enrollments, memberships, renewals,
+    charges, payments, receipts and payment methods. Staff API under /api/v1 with a staff session; C14-C16
+    under /internal/v1 with a 001 C21 service token (audience billing). Nothing is ever deleted. Every request
+    that creates money takes an Idempotency-Key.
+servers:
+  - url: http://membership-billing-service:8087
+paths:
+  # --- Payment methods (US7) -----------------------------------------------------------------
+  /api/v1/payment-methods:
+    get:
+      operationId: listPaymentMethods
+      summary: Any of sales.write, payments.read, payment_methods.write
+      security: [{ session: [] }]
+      parameters: [{ name: status, in: query, schema: { type: string, enum: [ACTIVE, INACTIVE] } }]
+      responses: { '200': { description: '{ items: PaymentMethod[] } by display order' }, '401': { $ref: '#/components/responses/Problem' }, '403': { $ref: '#/components/responses/Problem' } }
+    post:
+      operationId: createPaymentMethod
+      summary: payment_methods.write
+      security: [{ session: [] }]
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/PaymentMethodInput' } } } }
+      responses: { '201': { $ref: '#/components/responses/PaymentMethod' }, '400': { $ref: '#/components/responses/Problem' }, '409': { $ref: '#/components/responses/Problem' } }
+  /api/v1/payment-methods/{id}:
+    get:
+      operationId: getPaymentMethod
+      security: [{ session: [] }]
+      parameters: [{ $ref: '#/components/parameters/id' }]
+      responses: { '200': { $ref: '#/components/responses/PaymentMethod' }, '404': { $ref: '#/components/responses/Problem' } }
+    patch:
+      operationId: updatePaymentMethod
+      security: [{ session: [] }]
+      parameters: [{ $ref: '#/components/parameters/id' }, { $ref: '#/components/parameters/ifMatch' }]
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/PaymentMethodInput' } } } }
+      responses: { '200': { $ref: '#/components/responses/PaymentMethod' }, '404': { $ref: '#/components/responses/Problem' }, '409': { $ref: '#/components/responses/Problem' }, '412': { $ref: '#/components/responses/Problem' }, '428': { $ref: '#/components/responses/Problem' } }
+  /api/v1/payment-methods/{id}/deactivate:
+    post:
+      operationId: deactivatePaymentMethod
+      security: [{ session: [] }]
+      parameters: [{ $ref: '#/components/parameters/id' }, { $ref: '#/components/parameters/ifMatch' }]
+      responses: { '200': { $ref: '#/components/responses/PaymentMethod' }, '404': { $ref: '#/components/responses/Problem' }, '412': { $ref: '#/components/responses/Problem' } }
+  /api/v1/payment-methods/{id}/reactivate:
+    post:
+      operationId: reactivatePaymentMethod
+      security: [{ session: [] }]
+      parameters: [{ $ref: '#/components/parameters/id' }, { $ref: '#/components/parameters/ifMatch' }]
+      responses: { '200': { $ref: '#/components/responses/PaymentMethod' }, '404': { $ref: '#/components/responses/Problem' }, '412': { $ref: '#/components/responses/Problem' } }
+
+  # --- Selling (US1, US3) - sales.write ------------------------------------------------------
+  /api/v1/branches/{branchId}/plans:
+    get:
+      operationId: branchPlans
+      summary: Catalog's C9, passed through for the sale form
+      security: [{ session: [] }]
+      parameters: [{ name: branchId, in: path, required: true, schema: { type: string, format: uuid } }, { $ref: '#/components/parameters/limit' }, { $ref: '#/components/parameters/cursor' }]
+      responses: { '200': { description: '{ items, nextCursor }' }, '503': { $ref: '#/components/responses/Problem' } }
+  /api/v1/quotes:
+    post:
+      operationId: quote
+      summary: The figures for the form; records nothing
+      security: [{ session: [] }]
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/QuoteInput' } } } }
+      responses: { '200': { content: { application/json: { schema: { $ref: '#/components/schemas/Figures' } } }, description: Figures }, '409': { $ref: '#/components/responses/Problem' }, '422': { $ref: '#/components/responses/Problem' }, '503': { $ref: '#/components/responses/Problem' } }
+  /api/v1/enrollments:
+    post:
+      operationId: enroll
+      summary: All or nothing (FR-002). 409 already-enrolled, amount-changed; 422 client-not-active, branch-not-active, invalid-code, payment-method-not-active
+      security: [{ session: [] }]
+      parameters: [{ $ref: '#/components/parameters/idempotencyKey' }]
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/EnrollInput' } } } }
+      responses: { '201': { description: '{ enrollmentId, membershipId, paymentId, receiptNumber }' }, '400': { $ref: '#/components/responses/Problem' }, '409': { $ref: '#/components/responses/Problem' }, '422': { $ref: '#/components/responses/Problem' }, '503': { $ref: '#/components/responses/Problem' } }
+  /api/v1/renewals:
+    post:
+      operationId: renew
+      summary: payNow or onAccount. Paid only with no active membership (Q1) - 409 membership-still-active with endsAt
+      security: [{ session: [] }]
+      parameters: [{ $ref: '#/components/parameters/idempotencyKey' }]
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/RenewInput' } } } }
+      responses: { '201': { description: '{ membershipId, chargeId, paymentId, receiptNumber } or { chargeId, dueAt }' }, '400': { $ref: '#/components/responses/Problem' }, '409': { $ref: '#/components/responses/Problem' }, '422': { $ref: '#/components/responses/Problem' }, '503': { $ref: '#/components/responses/Problem' } }
+  /api/v1/payments:
+    post:
+      operationId: pay
+      summary: Settles pending renewal charges; each becomes its membership now (FR-017)
+      security: [{ session: [] }]
+      parameters: [{ $ref: '#/components/parameters/idempotencyKey' }]
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/PayInput' } } } }
+      responses: { '201': { description: '{ paymentId, receiptNumber, membershipIds }' }, '404': { $ref: '#/components/responses/Problem' }, '409': { $ref: '#/components/responses/Problem' }, '422': { $ref: '#/components/responses/Problem' }, '503': { $ref: '#/components/responses/Problem' } }
+    get:
+      operationId: listPayments
+      summary: payments.read; newest first
+      security: [{ session: [] }]
+      parameters:
+        - { name: from, in: query, schema: { type: string, format: date-time } }
+        - { name: to, in: query, schema: { type: string, format: date-time } }
+        - { name: clientId, in: query, schema: { type: string, format: uuid } }
+        - { name: paymentMethodId, in: query, schema: { type: string, format: uuid } }
+        - { name: staffId, in: query, schema: { type: string, format: uuid } }
+        - { $ref: '#/components/parameters/limit' }
+        - { $ref: '#/components/parameters/cursor' }
+      responses: { '200': { description: '{ items: Payment[], nextCursor }' } }
+  /api/v1/payments/{id}:
+    get:
+      operationId: getPayment
+      security: [{ session: [] }]
+      parameters: [{ $ref: '#/components/parameters/id' }]
+      responses: { '200': { description: 'Payment with the charges it settled' }, '404': { $ref: '#/components/responses/Problem' } }
+  /api/v1/payments/{id}/receipt:
+    get:
+      operationId: getReceipt
+      summary: Every figure from the payment's own records; names read now, null if their owner cannot answer
+      security: [{ session: [] }]
+      parameters: [{ $ref: '#/components/parameters/id' }]
+      responses: { '200': { content: { application/json: { schema: { $ref: '#/components/schemas/Receipt' } } }, description: Receipt }, '404': { $ref: '#/components/responses/Problem' } }
+
+  # --- Memberships (US2, US5, US6) -----------------------------------------------------------
+  /api/v1/clients/{clientId}/memberships:
+    get:
+      operationId: clientMemberships
+      summary: memberships.read; { enrollment, active, items }, newest first
+      security: [{ session: [] }]
+      parameters: [{ $ref: '#/components/parameters/clientId' }]
+      responses: { '200': { description: '{ enrollment|null, active: Membership|null, items: Membership[] }' } }
+  /api/v1/memberships:
+    get:
+      operationId: membershipsEnding
+      summary: Active memberships ending in [endingFrom, endingTo), optionally at a branch
+      security: [{ session: [] }]
+      parameters:
+        - { name: endingFrom, in: query, required: true, schema: { type: string, format: date-time } }
+        - { name: endingTo, in: query, required: true, schema: { type: string, format: date-time } }
+        - { name: branchId, in: query, schema: { type: string, format: uuid } }
+        - { $ref: '#/components/parameters/limit' }
+        - { $ref: '#/components/parameters/cursor' }
+      responses: { '200': { description: '{ items: Membership[], nextCursor }' } }
+  /api/v1/memberships/{id}:
+    get:
+      operationId: getMembership
+      security: [{ session: [] }]
+      parameters: [{ $ref: '#/components/parameters/id' }]
+      responses: { '200': { $ref: '#/components/responses/Membership' }, '404': { $ref: '#/components/responses/Problem' } }
+  /api/v1/memberships/{id}/branches:
+    put:
+      operationId: setMembershipBranches
+      summary: memberships.write; a non-empty set; new branches confirmed through Organization's C5
+      security: [{ session: [] }]
+      parameters: [{ $ref: '#/components/parameters/id' }, { $ref: '#/components/parameters/ifMatch' }]
+      requestBody: { required: true, content: { application/json: { schema: { type: object, required: [branchIds], properties: { branchIds: { type: array, minItems: 1, items: { type: string, format: uuid } } } } } } }
+      responses: { '200': { $ref: '#/components/responses/Membership' }, '404': { $ref: '#/components/responses/Problem' }, '409': { $ref: '#/components/responses/Problem' }, '412': { $ref: '#/components/responses/Problem' }, '422': { $ref: '#/components/responses/Problem' }, '428': { $ref: '#/components/responses/Problem' }, '503': { $ref: '#/components/responses/Problem' } }
+  /api/v1/memberships/{id}/end:
+    post:
+      operationId: endMembership
+      summary: memberships.write; ends it now, with an optional reason; no refund
+      security: [{ session: [] }]
+      parameters: [{ $ref: '#/components/parameters/id' }, { $ref: '#/components/parameters/ifMatch' }]
+      requestBody: { content: { application/json: { schema: { type: object, properties: { reason: { type: string, maxLength: 500 } } } } } }
+      responses: { '200': { $ref: '#/components/responses/Membership' }, '404': { $ref: '#/components/responses/Problem' }, '409': { $ref: '#/components/responses/Problem' }, '412': { $ref: '#/components/responses/Problem' } }
+
+  # --- Charges (US4, Q2) ---------------------------------------------------------------------
+  /api/v1/charges:
+    get:
+      operationId: listCharges
+      summary: payments.read; overdue derived and listed first
+      security: [{ session: [] }]
+      parameters:
+        - { name: status, in: query, schema: { type: string, enum: [PENDING, PAID, VOIDED] } }
+        - { name: overdueOnly, in: query, schema: { type: boolean } }
+        - { name: clientId, in: query, schema: { type: string, format: uuid } }
+        - { $ref: '#/components/parameters/limit' }
+        - { $ref: '#/components/parameters/cursor' }
+      responses: { '200': { description: '{ items: Charge[], nextCursor }' } }
+  /api/v1/clients/{clientId}/charges:
+    get:
+      operationId: clientCharges
+      security: [{ session: [] }]
+      parameters: [{ $ref: '#/components/parameters/clientId' }]
+      responses: { '200': { description: '{ items: Charge[], nextCursor }' } }
+  /api/v1/clients/{clientId}/payments:
+    get:
+      operationId: clientPayments
+      security: [{ session: [] }]
+      parameters: [{ $ref: '#/components/parameters/clientId' }]
+      responses: { '200': { description: '{ items: Payment[], nextCursor }' } }
+  /api/v1/charges/{id}/void:
+    post:
+      operationId: voidCharge
+      summary: memberships.write; a pending renewal only, with a reason (Clarification Q2)
+      security: [{ session: [] }]
+      parameters: [{ $ref: '#/components/parameters/id' }]
+      requestBody: { required: true, content: { application/json: { schema: { type: object, required: [reason], properties: { reason: { type: string, minLength: 1, maxLength: 500 } } } } } }
+      responses: { '200': { description: The voided charge }, '404': { $ref: '#/components/responses/Problem' }, '409': { $ref: '#/components/responses/Problem' } }
+
+  # --- C14-C16 for Reporting (contracts/reporting.md) ----------------------------------------
+  /internal/v1/clients/{clientId}/memberships:
+    get:
+      operationId: c14ClientMemberships
+      security: [{ serviceToken: [billing:client-memberships] }]
+      parameters: [{ $ref: '#/components/parameters/clientId' }, { $ref: '#/components/parameters/tenant' }, { $ref: '#/components/parameters/limit' }, { $ref: '#/components/parameters/cursor' }]
+      responses: { '200': { description: '{ active, items, nextCursor }' }, '400': { $ref: '#/components/responses/Problem' }, '401': { $ref: '#/components/responses/Problem' }, '403': { $ref: '#/components/responses/Problem' } }
+  /internal/v1/memberships/expiring:
+    get:
+      operationId: c15Expiring
+      security: [{ serviceToken: [billing:expiring-memberships] }]
+      parameters:
+        - { $ref: '#/components/parameters/tenant' }
+        - { name: from, in: query, required: true, schema: { type: string, format: date-time } }
+        - { name: to, in: query, required: true, schema: { type: string, format: date-time } }
+        - { name: branchId, in: query, schema: { type: string, format: uuid } }
+        - { $ref: '#/components/parameters/limit' }
+        - { $ref: '#/components/parameters/cursor' }
+      responses: { '200': { description: '{ items: [{ membershipId, clientId, endsAt }], nextCursor }' } }
+  /internal/v1/payments:
+    get:
+      operationId: c16Payments
+      security: [{ serviceToken: [billing:payments] }]
+      parameters:
+        - { $ref: '#/components/parameters/tenant' }
+        - { name: from, in: query, required: true, schema: { type: string, format: date-time } }
+        - { name: to, in: query, required: true, schema: { type: string, format: date-time } }
+        - { $ref: '#/components/parameters/limit' }
+        - { $ref: '#/components/parameters/cursor' }
+      responses: { '200': { description: '{ items, nextCursor }' } }
+  /internal/v1/charges/outstanding:
+    get:
+      operationId: c16Outstanding
+      security: [{ serviceToken: [billing:payments] }]
+      parameters: [{ $ref: '#/components/parameters/tenant' }, { name: overdueOnly, in: query, schema: { type: boolean } }, { $ref: '#/components/parameters/limit' }, { $ref: '#/components/parameters/cursor' }]
+      responses: { '200': { description: '{ items, nextCursor }' } }
+  /internal/v1/revenue/summary:
+    get:
+      operationId: c16Revenue
+      summary: By method or none - never by branch. 409 mixed-currency
+      security: [{ serviceToken: [billing:payments] }]
+      parameters:
+        - { $ref: '#/components/parameters/tenant' }
+        - { name: from, in: query, required: true, schema: { type: string, format: date-time } }
+        - { name: to, in: query, required: true, schema: { type: string, format: date-time } }
+        - { name: groupBy, in: query, schema: { type: string, enum: [method, none] } }
+      responses: { '200': { description: '{ currency, total, groups }' }, '409': { $ref: '#/components/responses/Problem' } }
+components:
+  securitySchemes:
+    session: { type: http, scheme: bearer, bearerFormat: 'Staff session (001 tokens.md)' }
+    serviceToken: { type: http, scheme: bearer, bearerFormat: 'Service token (001 C21, aud billing)' }
+  parameters:
+    id: { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+    clientId: { name: clientId, in: path, required: true, schema: { type: string, format: uuid } }
+    ifMatch: { name: If-Match, in: header, required: true, schema: { type: string }, description: 'The ETag (version) last read' }
+    idempotencyKey: { name: Idempotency-Key, in: header, required: true, schema: { type: string, maxLength: 100 } }
+    tenant: { name: X-Virtue-Tenant-Id, in: header, required: true, schema: { type: string, format: uuid } }
+    limit: { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 200, default: 50 } }
+    cursor: { name: cursor, in: query, schema: { type: string } }
+  responses:
+    PaymentMethod: { description: A payment method, headers: { ETag: { schema: { type: string } } } }
+    Membership: { description: A membership, headers: { ETag: { schema: { type: string } } }, content: { application/json: { schema: { $ref: '#/components/schemas/Membership' } } } }
+    Problem: { description: "001's problem details", content: { application/problem+json: { schema: { type: object, required: [type, title, status] } } } }
+  schemas:
+    PaymentMethodInput:
+      type: object
+      properties: { name: { type: string, maxLength: 60 }, description: { type: string }, displayOrder: { type: integer, minimum: 0 } }
+    QuoteInput:
+      type: object
+      required: [kind, clientId, branchId, planId]
+      properties: { kind: { type: string, enum: [ENROLLMENT, RENEWAL] }, clientId: { type: string, format: uuid }, branchId: { type: string, format: uuid }, planId: { type: string, format: uuid }, code: { type: string } }
+    Figures:
+      type: object
+      properties: { basePrice: { type: number }, discountAmount: { type: number }, finalPrice: { type: number }, enrollmentFee: { type: number }, total: { type: number }, currency: { type: string }, promotion: { type: [object, 'null'] }, offeredBranchIds: { type: array, items: { type: string } } }
+    EnrollInput:
+      type: object
+      required: [clientId, branchId, planId, paymentMethodId, amount]
+      properties: { clientId: { type: string, format: uuid }, branchId: { type: string, format: uuid }, planId: { type: string, format: uuid }, code: { type: string }, paymentMethodId: { type: string, format: uuid }, amount: { type: number, description: 'The total the receptionist confirmed' }, reference: { type: string, maxLength: 60 }, notes: { type: string } }
+    RenewInput:
+      type: object
+      required: [clientId, branchId, planId]
+      description: Exactly one of payNow and onAccount
+      properties:
+        clientId: { type: string, format: uuid }
+        branchId: { type: string, format: uuid }
+        planId: { type: string, format: uuid }
+        code: { type: string }
+        payNow: { type: object, required: [paymentMethodId, amount], properties: { paymentMethodId: { type: string, format: uuid }, amount: { type: number }, reference: { type: string }, notes: { type: string } } }
+        onAccount: { type: object, properties: { dueAt: { type: string, format: date-time } } }
+    PayInput:
+      type: object
+      required: [clientId, chargeIds, paymentMethodId, amount]
+      properties: { clientId: { type: string, format: uuid }, chargeIds: { type: array, minItems: 1, items: { type: string, format: uuid } }, paymentMethodId: { type: string, format: uuid }, amount: { type: number }, reference: { type: string }, notes: { type: string } }
+    Membership:
+      type: object
+      properties:
+        membershipId: { type: string, format: uuid }
+        clientId: { type: string, format: uuid }
+        origin: { type: string, enum: [ENROLLMENT, RENEWAL] }
+        plan: { type: object }
+        promotion: { type: [object, 'null'] }
+        discountAmount: { type: number }
+        finalPrice: { type: number }
+        currency: { type: string }
+        startsAt: { type: string, format: date-time }
+        endsAt: { type: string, format: date-time }
+        status: { type: string, enum: [ACTIVE, EXPIRED, ENDED] }
+        authorizedBranchIds: { type: array, items: { type: string, format: uuid } }
+        version: { type: integer }
+    Receipt:
+      type: object
+      properties: { receiptNumber: { type: integer }, gymName: { type: [string, 'null'] }, clientName: { type: [string, 'null'] }, staffName: { type: [string, 'null'] }, paidAt: { type: string }, method: { type: string }, reference: { type: [string, 'null'] }, lines: { type: array }, total: { type: number }, currency: { type: string } }
