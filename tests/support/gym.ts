@@ -29,7 +29,7 @@ export class Gym {
     return gym;
   }
 
-  /** Open, with a payment method "Efectivo" (needs `payment-methods.write`). */
+  /** Open, with a payment method "Efectivo" (needs `payment_methods.write`). */
   static async ready(service: RunningService): Promise<Gym> {
     const gym = await Gym.open(service);
     gym.methodId = (await gym.method('Efectivo')).paymentMethodId;

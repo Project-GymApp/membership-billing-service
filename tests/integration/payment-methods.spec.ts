@@ -45,9 +45,9 @@ describe('payment methods', () => {
     expect(on.body.status).toBe('ACTIVE');
   });
 
-  it('listing needs any of sales.write, payments.read, payment-methods.write; changes need payment-methods.write', async () => {
+  it('listing needs any of sales.write, payments.read, payment_methods.write; changes need payment_methods.write', async () => {
     const gym = await Gym.open(service);
-    for (const perm of ['sales.write', 'payments.read', 'payment-methods.write']) {
+    for (const perm of ['sales.write', 'payments.read', 'payment_methods.write']) {
       expect((await (await gym.as([perm])).call('GET', '/api/v1/payment-methods')).status).toBe(200);
     }
     expect((await (await gym.as(['memberships.read'])).call('GET', '/api/v1/payment-methods')).status).toBe(403);

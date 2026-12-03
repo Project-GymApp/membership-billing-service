@@ -131,25 +131,25 @@ export class PaymentMethodsController {
   constructor(private readonly methods: PaymentMethodsService) {}
 
   @Get()
-  @RequiresPermission('sales.write', 'payments.read', 'payment-methods.write')
+  @RequiresPermission('sales.write', 'payments.read', 'payment_methods.write')
   list(@Query() q: ListPaymentMethodsDto, @Req() req: AuthenticatedRequest) {
     return this.methods.list(req.auth, q);
   }
 
   @Get(':id')
-  @RequiresPermission('sales.write', 'payments.read', 'payment-methods.write')
+  @RequiresPermission('sales.write', 'payments.read', 'payment_methods.write')
   async get(@Param('id', ParseUUIDPipe) id: string, @Req() req: AuthenticatedRequest, @Res({ passthrough: true }) res: Response) {
     return tagged(res, await this.methods.get(req.auth, id));
   }
 
   @Post()
-  @RequiresPermission('payment-methods.write')
+  @RequiresPermission('payment_methods.write')
   async create(@Body() dto: CreatePaymentMethodDto, @Req() req: AuthenticatedRequest, @Res({ passthrough: true }) res: Response) {
     return tagged(res, await this.methods.create(req.auth, dto));
   }
 
   @Patch(':id')
-  @RequiresPermission('payment-methods.write')
+  @RequiresPermission('payment_methods.write')
   async update(
     @Param('id', ParseUUIDPipe) id: string,
     @Body() dto: UpdatePaymentMethodDto,
@@ -162,14 +162,14 @@ export class PaymentMethodsController {
 
   @Post(':id/deactivate')
   @HttpCode(200)
-  @RequiresPermission('payment-methods.write')
+  @RequiresPermission('payment_methods.write')
   async deactivate(@Param('id', ParseUUIDPipe) id: string, @Headers('if-match') match: string | undefined, @Req() req: AuthenticatedRequest, @Res({ passthrough: true }) res: Response) {
     return tagged(res, await this.methods.setStatus(req.auth, id, ifMatch(match), 'INACTIVE'));
   }
 
   @Post(':id/reactivate')
   @HttpCode(200)
-  @RequiresPermission('payment-methods.write')
+  @RequiresPermission('payment_methods.write')
   async reactivate(@Param('id', ParseUUIDPipe) id: string, @Headers('if-match') match: string | undefined, @Req() req: AuthenticatedRequest, @Res({ passthrough: true }) res: Response) {
     return tagged(res, await this.methods.setStatus(req.auth, id, ifMatch(match), 'ACTIVE'));
   }

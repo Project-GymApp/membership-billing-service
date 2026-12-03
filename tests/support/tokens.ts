@@ -7,7 +7,7 @@ import { join } from 'node:path';
 import { SignJWT, exportJWK, exportPKCS8, generateKeyPair, jwtVerify, type KeyLike } from 'jose';
 
 /** The five codes this service checks (research R-412). */
-export const ALL_PERMS = ['memberships.read', 'memberships.write', 'sales.write', 'payments.read', 'payment-methods.write'];
+export const ALL_PERMS = ['memberships.read', 'memberships.write', 'sales.write', 'payments.read', 'payment_methods.write'];
 
 /**
  * A stand-in for Auth: its C13 key set, the two kinds of token it issues -
@@ -36,12 +36,13 @@ export class TestIssuer {
     writeFileSync(keyFile, await exportPKCS8(client.privateKey));
     const jwk = { ...(await exportJWK(publicKey)), kid: 'test-1', alg: 'RS256', use: 'sig' };
 
-    let issuer: TestIssuer | undefined;
+    // Set once the server is listening; the handler only runs after that.
+    const ref: { issuer?: TestIssuer } = {};
     const server = createServer((req, res) => {
       if (req.method === 'POST' && req.url === '/oauth/token') {
         let body = '';
         req.on('data', (c) => (body += c));
-        req.on('end', () => void issuer!.answerToken(new URLSearchParams(body), res));
+        req.on('end', () => void ref.issuer!.answerToken(new URLSearchParams(body), res));
         return;
       }
       res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ keys: [jwk] }));
@@ -49,8 +50,8 @@ export class TestIssuer {
     await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
     const { port } = server.address() as AddressInfo;
     const base = `http://127.0.0.1:${port}`;
-    issuer = new TestIssuer(privateKey, server, `${base}/jwks.json`, `${base}/oauth/token`, keyFile, client.publicKey);
-    return issuer;
+    ref.issuer = new TestIssuer(privateKey, server, `${base}/jwks.json`, `${base}/oauth/token`, keyFile, client.publicKey);
+    return ref.issuer;
   }
 
   private async answerToken(form: URLSearchParams, res: import('node:http').ServerResponse): Promise<void> {
