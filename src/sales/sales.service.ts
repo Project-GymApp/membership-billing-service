@@ -181,10 +181,10 @@ export class SalesService {
     if (stored) return stored;
 
     // Settling is a sale: the client must still be active, and the dates use today's timezone.
-    const [, config] = await Promise.all([
+    const [, config] = await settledInOrder([
       this.deps.activeClient(session.tenantId, dto.clientId),
       this.deps.configuration(session.token),
-    ]);
+    ] as const);
     const now = new Date();
     const tenantId = session.tenantId;
 
@@ -239,13 +239,14 @@ export class SalesService {
     return this.deps.branchPlans(session.tenantId, branchId, qs ? `?${qs}` : '');
   }
 
-  private gather(session: Session, dto: { clientId: string; branchId: string; planId: string; code?: string }): Promise<Facts> {
-    return Promise.all([
+  private async gather(session: Session, dto: { clientId: string; branchId: string; planId: string; code?: string }): Promise<Facts> {
+    const [, , config, terms] = await settledInOrder([
       this.deps.activeClient(session.tenantId, dto.clientId),
       this.deps.activeBranch(dto.branchId, session.token),
       this.deps.configuration(session.token),
       this.deps.terms(session.tenantId, dto.planId, dto.branchId, dto.code, new Date()),
-    ]).then(([, , config, terms]) => ({ terms, config }));
+    ] as const);
+    return { terms, config };
   }
 
   private request(session: Session, key: string, route: string, body: unknown): IdempotentRequest {
@@ -272,6 +273,20 @@ export class SalesService {
       throw final;
     }
   }
+}
+
+/**
+ * Waits for every check, then reports the first failure in the order given -
+ * client, branch, configuration, plan - so the same sale is refused for the same
+ * reason every time, whichever dependency answered first (found by the 008
+ * platform walk: a closed branch that also did not offer the plan was refused
+ * as either, at random).
+ */
+async function settledInOrder<T extends readonly Promise<unknown>[]>(calls: T): Promise<{ -readonly [K in keyof T]: Awaited<T[K]> }> {
+  const settled = await Promise.allSettled(calls);
+  const failed = settled.find((r): r is PromiseRejectedResult => r.status === 'rejected');
+  if (failed) throw failed.reason;
+  return settled.map((r) => (r as PromiseFulfilledResult<unknown>).value) as { -readonly [K in keyof T]: Awaited<T[K]> };
 }
 
 function figures(kind: 'ENROLLMENT' | 'RENEWAL', { terms, config }: Facts): Figures {

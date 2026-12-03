@@ -86,6 +86,20 @@ describe('enrollment', () => {
     expect(await asOwner('SELECT 1 FROM enrollments WHERE tenant_id = $1 UNION ALL SELECT 1 FROM outbox WHERE tenant_id = $1', [gym.tenantId])).toHaveLength(0);
   });
 
+  it('when several checks fail, reports the same one every time - whichever dependency answers first', async () => {
+    const gym = await Gym.ready(service);
+    const closedAndNotOffered = gym.branch('INACTIVE');
+    service.deps.slow.set('organization', 300);
+    try {
+      for (let i = 0; i < 3; i++) {
+        const res = await gym.enroll(sale(gym, gym.client(), { branchId: closedAndNotOffered, amount: 170000 }));
+        expect([res.status, res.body.type]).toEqual([422, expect.stringMatching(/branch-not-active$/)]);
+      }
+    } finally {
+      service.deps.slow.clear();
+    }
+  });
+
   it('refuses an inactive payment method with nothing recorded', async () => {
     const gym = await Gym.ready(service);
     const m = await gym.method('Nequi');

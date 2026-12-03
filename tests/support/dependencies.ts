@@ -44,6 +44,8 @@ export class FakeDependencies {
   port = 0;
   readonly down = new Set<Dependency>();
   delayMs = 0;
+  /** Extra delay for one dependency, to make the others answer first. */
+  readonly slow = new Map<Dependency, number>();
   readonly seen: Seen[] = [];
 
   readonly clients = new Map<string, { tenantId: string; status: 'ACTIVE' | 'INACTIVE'; displayName: string }>();
@@ -115,7 +117,8 @@ export class FakeDependencies {
       authorization: req.headers.authorization, 'x-virtue-tenant-id': req.headers['x-virtue-tenant-id'] as string | undefined, traceparent: req.headers.traceparent as string | undefined,
     } });
     if (this.down.has(dep)) return void req.socket.destroy();
-    if (this.delayMs) await new Promise((r) => setTimeout(r, this.delayMs));
+    const delay = this.delayMs + (this.slow.get(dep) ?? 0);
+    if (delay) await new Promise((r) => setTimeout(r, delay));
     const json = (status: number, body?: unknown) =>
       void res.writeHead(status, { 'content-type': body && status >= 400 ? 'application/problem+json' : 'application/json' }).end(body === undefined ? '' : JSON.stringify(body));
     const problem = (status: number, slug: string) => json(status, { type: `https://virtue.app/errors/${slug}`, title: slug, status });
