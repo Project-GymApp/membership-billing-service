@@ -63,10 +63,11 @@ Auth its public half. The five permissions come from Auth's migration 008; the C
 
 ```bash
 TEST_DB_URL=postgres://billing_owner:owner_password@127.0.0.1:55440/billing \
-TEST_AMQP_URL=amqp://virtue:virtue@127.0.0.1:5672/ pnpm test
+TEST_AMQP_URL=amqp://virtue:virtue@127.0.0.1:5672/billing-test pnpm test
 ```
 
-Use `127.0.0.1`, not `localhost` (IPv6 on Windows). People, Organization, Catalog and Auth are local
+Use `127.0.0.1`, not `localhost` (IPv6 on Windows). Use the `billing-test` vhost, never the default one:
+the running platform consumes there. Virtue SaaS `platform/README.md` creates it. People, Organization, Catalog and Auth are local
 stand-ins (`tests/support/`); the Audit-compatibility test reads `AUDIT_REPO` (default sibling).
 
 ## Bounds
