@@ -1,6 +1,6 @@
-import { Controller, Get, Injectable, Module, Param, ParseUUIDPipe, Query, Req } from '@nestjs/common';
+import { Body, Controller, Get, HttpCode, Injectable, Module, Param, ParseUUIDPipe, Post, Query, Req } from '@nestjs/common';
 import { Transform, Type } from 'class-transformer';
-import { IsBoolean, IsDateString, IsIn, IsInt, IsOptional, IsString, IsUUID, Matches, Max, Min } from 'class-validator';
+import { ArrayMaxSize, IsArray, IsBoolean, IsDateString, IsIn, IsInt, IsOptional, IsString, IsUUID, Matches, Max, Min } from 'class-validator';
 import { decodeCursor, encodeCursor } from '../common/concurrency';
 import { ApiError } from '../common/error.filter';
 import { withTenant } from '../database/db';
@@ -28,6 +28,19 @@ export class ExpiringDto extends PageDto {
 export class PeriodDto extends PageDto {
   @IsDateString({ strict: true }) from!: string;
   @IsDateString({ strict: true }) to!: string;
+  /** The branch where the sale was made (009 Clarification Q3). */
+  @IsOptional() @IsUUID() branchId?: string;
+}
+
+export class MovementsDto {
+  @IsDateString({ strict: true }) from!: string;
+  @IsDateString({ strict: true }) to!: string;
+  @IsOptional() @IsUUID() branchId?: string;
+  @IsOptional() @IsIn(['plan']) groupBy?: 'plan';
+}
+
+export class ClientIdsDto {
+  @IsArray() @ArrayMaxSize(500) @IsUUID('all', { each: true }) clientIds!: string[];
 }
 
 export class OutstandingDto extends PageDto {
@@ -37,8 +50,22 @@ export class OutstandingDto extends PageDto {
 export class RevenueDto {
   @IsDateString({ strict: true }) from!: string;
   @IsDateString({ strict: true }) to!: string;
-  @IsOptional() @IsIn(['method', 'none']) groupBy?: 'method' | 'none';
+  @IsOptional() @IsIn(['method', 'branch', 'none']) groupBy?: 'method' | 'branch' | 'none';
+  @IsOptional() @IsUUID() branchId?: string;
+  /** Totals and groups per currency, instead of refusing two currencies (009). */
+  @IsOptional() @Transform(({ value }) => (value === 'true' ? true : value === 'false' ? false : value)) @IsBoolean() perCurrency?: boolean;
 }
+
+/**
+ * The branch where a payment's sale was made (009 Clarification Q3): the
+ * membership's selling branch, or the enrollment's branch for a fee - this
+ * service's own records, so a client moving branch moves no revenue.
+ */
+const SALE_BRANCH = `(SELECT COALESCE(sm.sold_at_branch_id, se.branch_id)
+                        FROM charges sc
+                        LEFT JOIN memberships sm ON sm.id = sc.membership_id
+                        LEFT JOIN enrollments se ON se.id = sc.enrollment_id
+                       WHERE sc.payment_id = p.id ORDER BY sc.created_at, sc.id LIMIT 1)`;
 
 const page = <R extends { id: string }>(rows: R[], limit: number, key: (r: R) => string) => {
   const items = rows.slice(0, limit);
@@ -104,17 +131,21 @@ export class ReportingService {
     const limit = q.limit ?? 50;
     const after = decodeCursor(q.cursor);
     return withTenant(tenantId, async (tx) => {
-      const { rows } = await tx.query<{ id: string; client_id: string; amount: string; currency: string; paid_at: Date; method: string }>(
-        `SELECT p.id, p.client_id, p.amount, p.currency, p.paid_at, m.name AS method
-           FROM payments p JOIN payment_methods m ON m.id = p.payment_method_id
-          WHERE p.paid_at >= $1 AND p.paid_at < $2 AND ($3::timestamptz IS NULL OR (p.paid_at, p.id) > ($3, $4::uuid))
-          ORDER BY p.paid_at, p.id LIMIT $5`,
-        [new Date(q.from), new Date(q.to), after ? new Date(after[0]) : null, after?.[1] ?? null, limit + 1],
+      const { rows } = await tx.query<{ id: string; client_id: string; amount: string; currency: string; paid_at: Date; method: string; branch_id: string | null; staff: string; receipt_number: number }>(
+        `SELECT * FROM (
+           SELECT p.id, p.client_id, p.amount, p.currency, p.paid_at, m.name AS method, ${SALE_BRANCH} AS branch_id,
+                  p.received_by_staff_id AS staff, p.receipt_number
+             FROM payments p JOIN payment_methods m ON m.id = p.payment_method_id
+            WHERE p.paid_at >= $1 AND p.paid_at < $2 AND ($3::timestamptz IS NULL OR (p.paid_at, p.id) > ($3, $4::uuid))) x
+          WHERE ($6::uuid IS NULL OR x.branch_id = $6)
+          ORDER BY x.paid_at, x.id LIMIT $5`,
+        [new Date(q.from), new Date(q.to), after ? new Date(after[0]) : null, after?.[1] ?? null, limit + 1, q.branchId ?? null],
       );
       const p = page(rows, limit, (r) => r.paid_at.toISOString());
       return {
         items: p.items.map((r) => ({ paymentId: r.id, clientId: r.client_id, amount: Number(r.amount), currency: r.currency,
-          paidAt: r.paid_at.toISOString(), paymentMethodName: r.method })),
+          paidAt: r.paid_at.toISOString(), paymentMethodName: r.method, branchId: r.branch_id, receivedByStaffId: r.staff,
+          receiptNumber: r.receipt_number })),
         nextCursor: p.nextCursor,
       };
     });
@@ -143,24 +174,94 @@ export class ReportingService {
     });
   }
 
-  /** C16, revenue in [from, to), by method or not at all. Two currencies are never added (contracts/reporting.md). */
+  /**
+   * C16, revenue in [from, to), by method, by branch of sale, or not at all.
+   * Two currencies are never added: refused, or - with `perCurrency` - kept apart.
+   */
   revenue(tenantId: string, q: RevenueDto) {
     return withTenant(tenantId, async (tx) => {
-      const { rows } = await tx.query<{ currency: string; method: string; total: string }>(
-        `SELECT p.currency, m.name AS method, sum(p.amount)::numeric(14,2)::text AS total
-           FROM payments p JOIN payment_methods m ON m.id = p.payment_method_id
-          WHERE p.paid_at >= $1 AND p.paid_at < $2
-          GROUP BY p.currency, m.name ORDER BY m.name`,
-        [new Date(q.from), new Date(q.to)],
+      const { rows } = await tx.query<{ currency: string; key: string | null; total: string }>(
+        `SELECT x.currency, x.key, sum(x.amount)::numeric(14,2)::text AS total FROM (
+           SELECT p.currency, p.amount, ${SALE_BRANCH} AS branch_id,
+                  CASE $3::text WHEN 'method' THEN m.name WHEN 'branch' THEN (${SALE_BRANCH})::text ELSE NULL END AS key
+             FROM payments p JOIN payment_methods m ON m.id = p.payment_method_id
+            WHERE p.paid_at >= $1 AND p.paid_at < $2) x
+          WHERE ($4::uuid IS NULL OR x.branch_id = $4)
+          GROUP BY x.currency, x.key ORDER BY x.key NULLS LAST, x.currency`,
+        [new Date(q.from), new Date(q.to), q.groupBy ?? 'none', q.branchId ?? null],
       );
-      const currencies = new Set(rows.map((r) => r.currency));
-      if (currencies.size > 1) throw ApiError.conflict('mixed-currency', 'Payments in this period are in more than one currency');
-      const total = rows.reduce((s, r) => s + Math.round(Number(r.total) * 100), 0) / 100;
+      const cents = (t: string) => Math.round(Number(t) * 100);
+      const totals = new Map<string, number>();
+      for (const r of rows) totals.set(r.currency, (totals.get(r.currency) ?? 0) + cents(r.total));
+      const grouped = q.groupBy === 'method' || q.groupBy === 'branch';
+      if (q.perCurrency) {
+        return {
+          totals: [...totals.entries()].sort().map(([currency, c]) => ({ currency, total: c / 100 })),
+          groups: grouped ? rows.map((r) => ({ key: r.key, currency: r.currency, total: Number(r.total) })) : [],
+        };
+      }
+      if (totals.size > 1) throw ApiError.conflict('mixed-currency', 'Payments in this period are in more than one currency');
       return {
         currency: rows[0]?.currency ?? null,
-        total,
-        groups: q.groupBy === 'method' ? rows.map((r) => ({ key: r.method, total: Number(r.total) })) : [],
+        total: [...totals.values()].reduce((a, b) => a + b, 0) / 100,
+        groups: grouped ? rows.map((r) => ({ key: r.key, total: Number(r.total) })) : [],
       };
+    });
+  }
+
+  /** C24, enrollments in [from, to), optionally at a branch. */
+  enrollments(tenantId: string, q: PeriodDto) {
+    const limit = q.limit ?? 50;
+    const after = decodeCursor(q.cursor);
+    return withTenant(tenantId, async (tx) => {
+      const filter = `enrolled_at >= $1 AND enrolled_at < $2 AND ($3::uuid IS NULL OR branch_id = $3)`;
+      const args = [new Date(q.from), new Date(q.to), q.branchId ?? null];
+      const count = (await tx.query<{ n: number }>(`SELECT count(*)::int AS n FROM enrollments WHERE ${filter}`, args)).rows[0].n;
+      const { rows } = await tx.query<{ id: string; client_id: string; branch_id: string; enrolled_at: Date }>(
+        `SELECT id, client_id, branch_id, enrolled_at FROM enrollments
+          WHERE ${filter} AND ($4::timestamptz IS NULL OR (enrolled_at, id) > ($4, $5::uuid))
+          ORDER BY enrolled_at, id LIMIT $6`,
+        [...args, after ? new Date(after[0]) : null, after?.[1] ?? null, limit + 1],
+      );
+      const p = page(rows, limit, (r) => r.enrolled_at.toISOString());
+      return {
+        count,
+        items: p.items.map((r) => ({ enrollmentId: r.id, clientId: r.client_id, branchId: r.branch_id, enrolledAt: r.enrolled_at.toISOString() })),
+        nextCursor: p.nextCursor,
+      };
+    });
+  }
+
+  /** C25, memberships started (by origin), ended and expired in [from, to), by plan; `branchId` is the selling branch. */
+  movements(tenantId: string, q: MovementsDto) {
+    return withTenant(tenantId, async (tx) => {
+      const { rows } = await tx.query<{ plan_name: string; enrollments: number; renewals: number; ended: number; expired: number }>(
+        `SELECT plan_name,
+                count(*) FILTER (WHERE starts_at >= $1 AND starts_at < $2 AND origin = 'ENROLLMENT')::int AS enrollments,
+                count(*) FILTER (WHERE starts_at >= $1 AND starts_at < $2 AND origin = 'RENEWAL')::int AS renewals,
+                count(*) FILTER (WHERE status = 'ENDED' AND ended_at >= $1 AND ended_at < $2)::int AS ended,
+                count(*) FILTER (WHERE status = 'EXPIRED' AND ends_at >= $1 AND ends_at < $2)::int AS expired
+           FROM memberships
+          WHERE ($3::uuid IS NULL OR sold_at_branch_id = $3)
+          GROUP BY plan_name
+         HAVING count(*) FILTER (WHERE (starts_at >= $1 AND starts_at < $2) OR (status = 'ENDED' AND ended_at >= $1 AND ended_at < $2)
+                                    OR (status = 'EXPIRED' AND ends_at >= $1 AND ends_at < $2)) > 0
+          ORDER BY plan_name`,
+        [new Date(q.from), new Date(q.to), q.branchId ?? null],
+      );
+      return { groups: rows.map((r) => ({ planName: r.plan_name, enrollments: r.enrollments, renewals: r.renewals, ended: r.ended, expired: r.expired })) };
+    });
+  }
+
+  /** C26, the active membership of each of up to 500 clients; those without one are absent. */
+  activeMemberships(tenantId: string, q: ClientIdsDto) {
+    return withTenant(tenantId, async (tx) => {
+      const { rows } = await tx.query<{ client_id: string; id: string; plan_name: string; ends_at: Date }>(
+        `SELECT client_id, id, plan_name, ends_at FROM memberships
+          WHERE client_id = ANY($1::uuid[]) AND status = 'ACTIVE' AND ends_at > now()`,
+        [q.clientIds],
+      );
+      return { items: rows.map((r) => ({ clientId: r.client_id, membershipId: r.id, planName: r.plan_name, endsAt: r.ends_at.toISOString() })) };
     });
   }
 }
@@ -192,6 +293,25 @@ export class ReportingController {
   @RequiresServiceScope('billing:payments')
   outstanding(@Query() q: OutstandingDto, @Req() req: ServiceRequest) {
     return this.reporting.outstanding(req.tenantId!, q);
+  }
+
+  @Get('enrollments')
+  @RequiresServiceScope('billing:enrollments')
+  enrollments(@Query() q: PeriodDto, @Req() req: ServiceRequest) {
+    return this.reporting.enrollments(req.tenantId!, q);
+  }
+
+  @Get('memberships/movements')
+  @RequiresServiceScope('billing:movements')
+  movements(@Query() q: MovementsDto, @Req() req: ServiceRequest) {
+    return this.reporting.movements(req.tenantId!, q);
+  }
+
+  @Post('clients/active-memberships')
+  @HttpCode(200)
+  @RequiresServiceScope('billing:client-memberships')
+  activeMemberships(@Body() q: ClientIdsDto, @Req() req: ServiceRequest) {
+    return this.reporting.activeMemberships(req.tenantId!, q);
   }
 
   @Get('revenue/summary')

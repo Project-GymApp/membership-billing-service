@@ -67,7 +67,7 @@ describe('C14-C16', () => {
     expect((await window(end - 1000, end + 1000, `&branchId=${gym.branch()}`)).body.items).toEqual([]);
   });
 
-  it('C16: payments, outstanding charges (voided never), and revenue by method or none, never by branch', async () => {
+  it('C16: payments, outstanding charges (voided never), and revenue by method or none (by branch: reporting-additions.spec)', async () => {
     const gym = await Gym.ready(service);
     const nequi = await gym.method('Nequi');
     const a = await gym.enrolled();
@@ -76,7 +76,8 @@ describe('C14-C16', () => {
 
     const payments = (await gym.internal(`/internal/v1/payments?${ALL}`)).body.items;
     expect(payments).toHaveLength(2);
-    expect(payments[0]).toEqual({ paymentId: a.paymentId, clientId: a.clientId, amount: 170000, currency: 'COP', paidAt: expect.any(String), paymentMethodName: 'Efectivo' });
+    expect(payments[0]).toEqual({ paymentId: a.paymentId, clientId: a.clientId, amount: 170000, currency: 'COP', paidAt: expect.any(String), paymentMethodName: 'Efectivo',
+      branchId: gym.branchId, receivedByStaffId: gym.staffId, receiptNumber: 1 });
 
     const outstanding = (await gym.internal('/internal/v1/charges/outstanding?overdueOnly=true')).body.items;
     expect(outstanding).toEqual([{ chargeId: owing.body.chargeId, clientId: a.clientId, amount: 120000, currency: 'COP', dueAt: '2020-01-01T00:00:00.000Z', overdue: true, origin: 'RENEWAL' }]);
@@ -86,7 +87,8 @@ describe('C14-C16', () => {
     const byMethod = (await gym.internal(`/internal/v1/revenue/summary?${ALL}&groupBy=method`)).body;
     expect(byMethod).toEqual({ currency: 'COP', total: 340000, groups: [{ key: 'Efectivo', total: 170000 }, { key: 'Nequi', total: 170000 }] });
     expect((await gym.internal(`/internal/v1/revenue/summary?${ALL}`)).body).toEqual({ currency: 'COP', total: 340000, groups: [] });
-    expect((await gym.internal(`/internal/v1/revenue/summary?${ALL}&groupBy=branch`)).status).toBe(400);
+    expect((await gym.internal(`/internal/v1/revenue/summary?${ALL}&groupBy=branch`)).status).toBe(200); // 009 Q3
+    expect((await gym.internal(`/internal/v1/revenue/summary?${ALL}&groupBy=plan`)).status).toBe(400);
   });
 
   it('C16 refuses to add two currencies', async () => {

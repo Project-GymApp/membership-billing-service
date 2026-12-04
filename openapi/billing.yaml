@@ -228,17 +228,52 @@ paths:
       security: [{ serviceToken: [billing:payments] }]
       parameters: [{ $ref: '#/components/parameters/tenant' }, { name: overdueOnly, in: query, schema: { type: boolean } }, { $ref: '#/components/parameters/limit' }, { $ref: '#/components/parameters/cursor' }]
       responses: { '200': { description: '{ items, nextCursor }' } }
+  /internal/v1/enrollments:
+    get:
+      operationId: c24Enrollments
+      summary: Enrollments in [from, to), optionally at a branch (009)
+      security: [{ serviceToken: [billing:enrollments] }]
+      parameters:
+        - { $ref: '#/components/parameters/tenant' }
+        - { name: from, in: query, required: true, schema: { type: string, format: date-time } }
+        - { name: to, in: query, required: true, schema: { type: string, format: date-time } }
+        - { name: branchId, in: query, schema: { type: string, format: uuid } }
+        - { $ref: '#/components/parameters/limit' }
+        - { $ref: '#/components/parameters/cursor' }
+      responses: { '200': { description: '{ count, items: [{ enrollmentId, clientId, branchId, enrolledAt }], nextCursor }' } }
+  /internal/v1/memberships/movements:
+    get:
+      operationId: c25Movements
+      summary: Memberships started (by origin), ended and expired in [from, to), by plan; branchId is the selling branch (009)
+      security: [{ serviceToken: [billing:movements] }]
+      parameters:
+        - { $ref: '#/components/parameters/tenant' }
+        - { name: from, in: query, required: true, schema: { type: string, format: date-time } }
+        - { name: to, in: query, required: true, schema: { type: string, format: date-time } }
+        - { name: branchId, in: query, schema: { type: string, format: uuid } }
+        - { name: groupBy, in: query, schema: { type: string, enum: [plan] } }
+      responses: { '200': { description: '{ groups: [{ planName, enrollments, renewals, ended, expired }] }' } }
+  /internal/v1/clients/active-memberships:
+    post:
+      operationId: c26ActiveMemberships
+      summary: The active membership of each of up to 500 clients (009)
+      security: [{ serviceToken: [billing:client-memberships] }]
+      parameters: [{ $ref: '#/components/parameters/tenant' }]
+      requestBody: { required: true, content: { application/json: { schema: { type: object, required: [clientIds], properties: { clientIds: { type: array, maxItems: 500, items: { type: string, format: uuid } } } } } } }
+      responses: { '200': { description: '{ items: [{ clientId, membershipId, planName, endsAt }] }' } }
   /internal/v1/revenue/summary:
     get:
       operationId: c16Revenue
-      summary: By method or none - never by branch. 409 mixed-currency
+      summary: By method, by branch of sale (009 Q3), or none. 409 mixed-currency unless perCurrency
       security: [{ serviceToken: [billing:payments] }]
       parameters:
         - { $ref: '#/components/parameters/tenant' }
         - { name: from, in: query, required: true, schema: { type: string, format: date-time } }
         - { name: to, in: query, required: true, schema: { type: string, format: date-time } }
-        - { name: groupBy, in: query, schema: { type: string, enum: [method, none] } }
-      responses: { '200': { description: '{ currency, total, groups }' }, '409': { $ref: '#/components/responses/Problem' } }
+        - { name: groupBy, in: query, schema: { type: string, enum: [method, branch, none] } }
+        - { name: branchId, in: query, schema: { type: string, format: uuid } }
+        - { name: perCurrency, in: query, schema: { type: boolean } }
+      responses: { '200': { description: '{ currency, total, groups } or, with perCurrency, { totals: [{ currency, total }], groups: [{ key, currency, total }] }' }, '409': { $ref: '#/components/responses/Problem' } }
 components:
   securitySchemes:
     session: { type: http, scheme: bearer, bearerFormat: 'Staff session (001 tokens.md)' }
