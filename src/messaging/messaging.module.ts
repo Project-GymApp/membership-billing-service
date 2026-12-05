@@ -1,14 +1,15 @@
 import { Module, type OnApplicationBootstrap, type OnModuleDestroy } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import type { AppConfig } from '../config/app-config';
+import { DatabaseModule } from '../database/database.module';
 import { ObservabilityModule } from '../observability/observability.module';
 import { BrokerService } from './broker.service';
 import { OutboxService } from './outbox.service';
 import { RelayService } from './relay.service';
 
-/** The broker connection, the outbox writer and its relay, once per process; stopped before the pool closes. */
+/** The broker connection, the outbox writer and its relay, once per process; stopped before the data source closes. */
 @Module({
-  imports: [ObservabilityModule],
+  imports: [ObservabilityModule, DatabaseModule],
   providers: [
     {
       provide: BrokerService,

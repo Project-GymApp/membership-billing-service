@@ -1,10 +1,11 @@
 import { Injectable } from '@nestjs/common';
+import type { EntityManager } from 'typeorm';
 import { OrganizationClient } from '../clients/organization.client';
 import { PeopleClient } from '../clients/people.client';
 import { decodeCursor, encodeCursor } from '../common/concurrency';
 import { ApiError } from '../common/errors/api-error';
 import type { Session } from '../common/interfaces/session.interface';
-import { type Tx, withTenant } from '../database/db';
+import { TenantTransaction } from '../database/tenant-transaction.service';
 import { OutboxService } from '../messaging/outbox.service';
 import { chargeView, describe, paymentView } from './charges.mapper';
 import type { ChargesQueryDto } from './dto/charges-query.dto';
@@ -25,6 +26,7 @@ export class ChargesService {
     private readonly organization: OrganizationClient,
     private readonly people: PeopleClient,
     private readonly outbox: OutboxService,
+    private readonly transaction: TenantTransaction,
   ) {}
 
   /** Outstanding first by due date when listing PENDING; otherwise newest first. */
@@ -32,8 +34,8 @@ export class ChargesService {
     const limit = q.limit ?? 50;
     const after = decodeCursor(q.cursor);
     const status = q.overdueOnly ? 'PENDING' : (q.status ?? null);
-    return withTenant(s.tenantId, async (tx) => {
-      const { rows } = await tx.query<ChargeRow>(
+    return this.transaction.run(s.tenantId, async (em) => {
+      const rows = await em.query<ChargeRow[]>(
         `SELECT ${CHARGE_COLUMNS} FROM charges c
           WHERE ($1::text IS NULL OR c.status = $1)
             AND ($2::uuid IS NULL OR c.client_id = $2)
@@ -52,33 +54,33 @@ export class ChargesService {
 
   /** Only a pending renewal, with a reason; kept, announced, final. */
   void(s: Session, id: string, dto: VoidChargeDto) {
-    return withTenant(s.tenantId, async (tx) => {
-      const { rows } = await tx.query<ChargeRow>(`SELECT ${CHARGE_COLUMNS} FROM charges c WHERE c.id = $1 FOR UPDATE`, [id]);
+    return this.transaction.run(s.tenantId, async (em) => {
+      const rows = await em.query<ChargeRow[]>(`SELECT ${CHARGE_COLUMNS} FROM charges c WHERE c.id = $1 FOR UPDATE`, [id]);
       const charge = rows[0];
       if (!charge) throw ApiError.notFound();
       if (charge.status !== 'PENDING' || charge.origin !== 'RENEWAL') {
         throw ApiError.conflict('charge-not-pending', 'Only a pending renewal can be voided');
       }
-      await tx.query(
+      await em.query(
         `UPDATE charges SET status = 'VOIDED', voided_at = now(), voided_by_staff_id = $2, void_reason = $3, updated_at = now() WHERE id = $1`,
         [id, s.staffId, dto.reason],
       );
-      await this.outbox.announce(tx, {
+      await this.outbox.announce(em, {
         tenantId: s.tenantId,
         eventType: 'billing.charge.voided',
         actorStaffId: s.staffId,
         payload: { chargeId: id, clientId: charge.client_id, reason: dto.reason },
       });
-      const after = await tx.query<ChargeRow>(`SELECT ${CHARGE_COLUMNS} FROM charges c WHERE c.id = $1`, [id]);
-      return chargeView(after.rows[0]);
+      const after = await em.query<ChargeRow[]>(`SELECT ${CHARGE_COLUMNS} FROM charges c WHERE c.id = $1`, [id]);
+      return chargeView(after[0]);
     });
   }
 
   payments(s: Session, q: PaymentsQueryDto) {
     const limit = q.limit ?? 50;
     const after = decodeCursor(q.cursor);
-    return withTenant(s.tenantId, async (tx) => {
-      const { rows } = await tx.query<PaymentRow>(
+    return this.transaction.run(s.tenantId, async (em) => {
+      const rows = await em.query<PaymentRow[]>(
         `SELECT p.*, m.name AS method_name FROM payments p JOIN payment_methods m ON m.id = p.payment_method_id
           WHERE ($1::timestamptz IS NULL OR p.paid_at >= $1) AND ($2::timestamptz IS NULL OR p.paid_at < $2)
             AND ($3::uuid IS NULL OR p.client_id = $3) AND ($4::uuid IS NULL OR p.payment_method_id = $4)
@@ -95,9 +97,9 @@ export class ChargesService {
   }
 
   payment(s: Session, id: string) {
-    return withTenant(s.tenantId, async (tx) => {
-      const p = await findPayment(tx, id);
-      const charges = await settledBy(tx, id);
+    return this.transaction.run(s.tenantId, async (em) => {
+      const p = await findPayment(em, id);
+      const charges = await settledBy(em, id);
       return { ...paymentView(p), charges: charges.map(chargeView) };
     });
   }
@@ -108,7 +110,7 @@ export class ChargesService {
    * labels read now, and left out if their owners cannot answer.
    */
   async receipt(s: Session, id: string) {
-    const { p, charges } = await withTenant(s.tenantId, async (tx) => ({ p: await findPayment(tx, id), charges: await settledBy(tx, id) }));
+    const { p, charges } = await this.transaction.run(s.tenantId, async (em) => ({ p: await findPayment(em, id), charges: await settledBy(em, id) }));
     const [gymName, clientName, staffName] = await Promise.all([
       this.organization.gymName(s.tenantId),
       this.people.personName(s.tenantId, 'clients', p.client_id),
@@ -131,15 +133,15 @@ export class ChargesService {
   }
 }
 
-async function findPayment(tx: Tx, id: string): Promise<PaymentRow> {
-  const { rows } = await tx.query<PaymentRow>(
+async function findPayment(em: EntityManager, id: string): Promise<PaymentRow> {
+  const rows = await em.query<PaymentRow[]>(
     'SELECT p.*, m.name AS method_name FROM payments p JOIN payment_methods m ON m.id = p.payment_method_id WHERE p.id = $1', [id]);
   if (!rows[0]) throw ApiError.notFound();
   return rows[0];
 }
 
-async function settledBy(tx: Tx, paymentId: string): Promise<ChargeRow[]> {
-  const { rows } = await tx.query<ChargeRow>(
+async function settledBy(em: EntityManager, paymentId: string): Promise<ChargeRow[]> {
+  const rows = await em.query<ChargeRow[]>(
     `SELECT ${CHARGE_COLUMNS} FROM charges c WHERE c.payment_id = $1 ORDER BY (c.origin = 'ENROLLMENT_FEE') DESC, c.created_at, c.id`,
     [paymentId],
   );

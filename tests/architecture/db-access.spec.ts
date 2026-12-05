@@ -18,8 +18,8 @@ const all = files(SRC).map((p) => ({ path: relative(SRC, p).split(sep).join('/')
 const outside = all.filter((f) => !f.path.startsWith('database/'));
 const named = (re: RegExp, set = outside) => set.filter((f) => re.test(f.text)).map((f) => f.path).sort();
 
-/** Files still on the pg pool; empties at T046, then this list goes. */
-const LEGACY_POOL: string[] = [
+/** Files allowed to write SQL by hand, each call commented with why. */
+const RAW_SQL: string[] = [
   'billing-reports/billing-reports.service.ts',
   'charges/charges.service.ts',
   'health/database-health.indicator.ts',
@@ -32,9 +32,6 @@ const LEGACY_POOL: string[] = [
   'sales/idempotency.service.ts',
   'sales/sales.service.ts',
 ];
-
-/** Files allowed to write SQL by hand, each call commented with why. */
-const RAW_SQL: string[] = [...LEGACY_POOL];
 
 describe('architecture: database access', () => {
   it('found the source tree', () => {
@@ -59,11 +56,7 @@ describe('architecture: database access', () => {
   });
 
   it('opens a transaction without a tenant only in the relay, the expiry sweeper and readiness', () => {
-    expect(named(/\.system\(/)).toEqual([]);
-  });
-
-  it('reaches the pg pool only from files not yet moved to TenantTransaction', () => {
-    expect(named(/database\/db['"]/)).toEqual(LEGACY_POOL);
+    expect(named(/\.system\(/)).toEqual(['health/database-health.indicator.ts', 'memberships/expiry.sweeper.ts', 'messaging/relay.service.ts']);
   });
 
   it('builds the data source only in the database module and the migration runner', () => {

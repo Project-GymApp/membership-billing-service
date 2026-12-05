@@ -1,9 +1,10 @@
 import { randomUUID } from 'node:crypto';
+import type { EntityManager } from 'typeorm';
 import { Injectable } from '@nestjs/common';
 import { pgCode, pgConstraint } from '../common/concurrency';
 import { ApiError } from '../common/errors/api-error';
 import type { Session } from '../common/interfaces/session.interface';
-import { type Tx, withTenant } from '../database/db';
+import { TenantTransaction } from '../database/tenant-transaction.service';
 import type { CreatePaymentMethodDto } from './dto/create-payment-method.dto';
 import type { ListPaymentMethodsDto } from './dto/list-payment-methods.dto';
 import type { UpdatePaymentMethodDto } from './dto/update-payment-method.dto';
@@ -27,9 +28,11 @@ const nameTaken = () => ApiError.conflict('name-taken', 'This gym already has a 
  */
 @Injectable()
 export class PaymentMethodsService {
+  constructor(private readonly transaction: TenantTransaction) {}
+
   list(s: Session, q: ListPaymentMethodsDto): Promise<{ items: PaymentMethodView[] }> {
-    return withTenant(s.tenantId, async (tx) => {
-      const { rows } = await tx.query<PaymentMethodRow>(
+    return this.transaction.run(s.tenantId, async (em) => {
+      const rows = await em.query<PaymentMethodRow[]>(
         'SELECT * FROM payment_methods WHERE ($1::text IS NULL OR status = $1) ORDER BY display_order, name_key, id',
         [q.status ?? null],
       );
@@ -38,54 +41,54 @@ export class PaymentMethodsService {
   }
 
   get(s: Session, id: string): Promise<PaymentMethodView> {
-    return withTenant(s.tenantId, async (tx) => view(await find(tx, id)));
+    return this.transaction.run(s.tenantId, async (em) => view(await find(em, id)));
   }
 
   async create(s: Session, dto: CreatePaymentMethodDto): Promise<PaymentMethodView> {
     const id = randomUUID();
     return unique(() =>
-      withTenant(s.tenantId, async (tx) => {
-        await tx.query(
+      this.transaction.run(s.tenantId, async (em) => {
+        await em.query(
           `INSERT INTO payment_methods (id, tenant_id, name, name_key, description, display_order)
            VALUES ($1, $2, $3::text, lower(btrim($3::text)), $4, $5)`,
           [id, s.tenantId, dto.name, dto.description ?? null, dto.displayOrder ?? 0],
         );
-        return view(await find(tx, id));
+        return view(await find(em, id));
       }),
     );
   }
 
   async update(s: Session, id: string, version: number, dto: UpdatePaymentMethodDto): Promise<PaymentMethodView> {
     return unique(() =>
-      withTenant(s.tenantId, async (tx) => {
-        const row = await find(tx, id, true);
+      this.transaction.run(s.tenantId, async (em) => {
+        const row = await find(em, id, true);
         if (row.version !== version) throw ApiError.preconditionFailed();
-        await tx.query(
+        await em.query(
           `UPDATE payment_methods SET name = COALESCE($2::text, name), name_key = lower(btrim(COALESCE($2::text, name))),
                   description = CASE WHEN $3::boolean THEN $4::text ELSE description END,
                   display_order = COALESCE($5, display_order), version = version + 1, updated_at = now()
             WHERE id = $1`,
           [id, dto.name ?? null, dto.description !== undefined, dto.description ?? null, dto.displayOrder ?? null],
         );
-        return view(await find(tx, id));
+        return view(await find(em, id));
       }),
     );
   }
 
   /** Idempotent: setting the status it already has changes nothing. */
   setStatus(s: Session, id: string, version: number, status: 'ACTIVE' | 'INACTIVE'): Promise<PaymentMethodView> {
-    return withTenant(s.tenantId, async (tx) => {
-      const row = await find(tx, id, true);
+    return this.transaction.run(s.tenantId, async (em) => {
+      const row = await find(em, id, true);
       if (row.version !== version) throw ApiError.preconditionFailed();
       if (row.status === status) return view(row);
-      await tx.query('UPDATE payment_methods SET status = $2, version = version + 1, updated_at = now() WHERE id = $1', [id, status]);
-      return view(await find(tx, id));
+      await em.query('UPDATE payment_methods SET status = $2, version = version + 1, updated_at = now() WHERE id = $1', [id, status]);
+      return view(await find(em, id));
     });
   }
 }
 
-async function find(tx: Tx, id: string, lock = false): Promise<PaymentMethodRow> {
-  const { rows } = await tx.query<PaymentMethodRow>(`SELECT * FROM payment_methods WHERE id = $1${lock ? ' FOR UPDATE' : ''}`, [id]);
+async function find(em: EntityManager, id: string, lock = false): Promise<PaymentMethodRow> {
+  const rows = await em.query<PaymentMethodRow[]>(`SELECT * FROM payment_methods WHERE id = $1${lock ? ' FOR UPDATE' : ''}`, [id]);
   if (!rows[0]) throw ApiError.notFound();
   return rows[0];
 }

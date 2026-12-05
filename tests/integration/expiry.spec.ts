@@ -6,7 +6,7 @@ import { settle, waitFor } from '../support/wait';
 /** US5, FR-011, FR-014, SC-007: memberships expire on their own, exactly once. */
 describe('expiry', () => {
   let service: RunningService;
-  // Instances in one process share the pool (src/database/db.ts): a second one is stopped only at the end.
+  // A second instance is stopped only at the end, after the main one's last test.
   const others: RunningService[] = [];
   beforeAll(async () => (service = await RunningService.start()));
   afterAll(async () => {

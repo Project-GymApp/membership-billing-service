@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import { asSystem } from '../database/db';
+import { TenantTransaction } from '../database/tenant-transaction.service';
 import { Logger, errorCode } from '../observability/logging';
 import { Metrics } from '../observability/metrics';
 import { BrokerService } from './broker.service';
@@ -21,6 +21,7 @@ export class RelayService {
   constructor(
     private readonly broker: BrokerService,
     private readonly metrics: Metrics,
+    private readonly transaction: TenantTransaction,
   ) {}
 
   start(intervalMs: number): void {
@@ -37,8 +38,8 @@ export class RelayService {
     if (this.running) return;
     this.running = true;
     try {
-      await asSystem(async (tx) => {
-        const { rows } = await tx.query<{ id: string; event_type: string; payload: unknown }>(
+      await this.transaction.system(async (em) => {
+        const rows = await em.query<{ id: string; event_type: string; payload: unknown }[]>(
           `SELECT id, event_type, payload FROM outbox
             WHERE published_at IS NULL ORDER BY occurred_at LIMIT $1 FOR UPDATE SKIP LOCKED`,
           [BATCH],
@@ -47,10 +48,10 @@ export class RelayService {
           try {
             await this.broker.publish(row.event_type, row.payload, row.id);
           } catch {
-            await tx.query('UPDATE outbox SET attempts = attempts + 1 WHERE id = $1', [row.id]);
+            await em.query('UPDATE outbox SET attempts = attempts + 1 WHERE id = $1', [row.id]);
             return;
           }
-          await tx.query('UPDATE outbox SET published_at = now() WHERE id = $1', [row.id]);
+          await em.query('UPDATE outbox SET published_at = now() WHERE id = $1', [row.id]);
           this.metrics.event(row.event_type);
         }
       });

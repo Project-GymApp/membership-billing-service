@@ -10,7 +10,7 @@ import { Keys } from './security/keys.service';
 
 /**
  * Everything the two listeners share, built once: the
- * configuration, the pool, Auth's key set, this service's own service-token
+ * configuration, the data source, Auth's key set, this service's own service-token
  * client and the clients of People, Organization and Catalog, the broker, the
  * relay, the expiry sweeper and the metrics registry. Configuration is
  * validated from `env` alone and never written back into process.env.

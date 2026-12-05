@@ -4,7 +4,6 @@ import { DataSource } from 'typeorm';
 import type { AppConfig } from '../config/app-config';
 import { Logger } from '../observability/logging';
 import { dataSourceOptions } from './data-source.options';
-import { closeDatabase, openDatabase } from './db';
 import { TenantTransaction } from './tenant-transaction.service';
 
 const FIRST_RETRY_MS = 1000;
@@ -36,14 +35,9 @@ export class DatabaseModule implements OnModuleInit, OnApplicationShutdown {
   private retry?: NodeJS.Timeout;
   private stopped = false;
 
-  constructor(
-    private readonly dataSource: DataSource,
-    private readonly config: ConfigService<AppConfig, true>,
-  ) {}
+  constructor(private readonly dataSource: DataSource) {}
 
   async onModuleInit(): Promise<void> {
-    // TODO(011 T046): the pg pool goes once every caller is on TenantTransaction.
-    openDatabase(this.config.get('DATABASE_URL', { infer: true }));
     await this.connect(FIRST_RETRY_MS);
   }
 
@@ -51,7 +45,6 @@ export class DatabaseModule implements OnModuleInit, OnApplicationShutdown {
     this.stopped = true;
     clearTimeout(this.retry);
     if (this.dataSource.isInitialized) await this.dataSource.destroy();
-    await closeDatabase();
   }
 
   private async connect(nextDelay: number): Promise<void> {

@@ -2,10 +2,8 @@ import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, relative } from 'node:path';
 
 /**
- * Rules held as code (research R-402, R-404; Constitution VII):
- * no DELETE anywhere; clients only through withTenant() or asSystem(), and
- * asSystem() only where no single gym applies; and no call to another service
- * while a transaction is open (001 FR-242).
+ * Rules held as code: no DELETE anywhere, and no call to another service
+ * while a transaction is open. How the database is reached is db-access.spec.ts.
  */
 const SRC = join(__dirname, '..', '..', 'src');
 const MIGRATIONS = join(__dirname, '..', '..', 'src', 'database', 'migrations', 'sql');
@@ -55,16 +53,6 @@ describe('architecture', () => {
     expect(sources.filter(({ text }) => /@(Delete|All)\(/.test(text)).map((s) => s.path)).toEqual([]);
   });
 
-  it('uses asSystem only in the relay, the expiry sweeper and readiness', () => {
-    const users = sources.filter(({ path, text }) => path !== 'database/db.ts' && /\basSystem\(/.test(text)).map((s) => s.path).sort();
-    expect(users).toEqual(['health/database-health.indicator.ts', 'memberships/expiry.sweeper.ts', 'messaging/relay.service.ts']);
-  });
-
-  it('opens and closes the pool only in the database module', () => {
-    const users = sources.filter(({ path, text }) => path !== 'database/db.ts' && /\b(openDatabase|closeDatabase)\(/.test(text)).map((s) => s.path);
-    expect(users).toEqual(['database/database.module.ts']);
-  });
-
   it('reaches other services only through src/clients, over HttpService', () => {
     expect(sources.filter(({ text }) => /\bfetch\(/.test(text)).map((s) => s.path)).toEqual([]);
     expect(sources.filter(({ path, text }) => !path.startsWith('clients/') && /@nestjs\/axios|from 'axios'/.test(text)).map((s) => s.path)).toEqual([]);
@@ -73,13 +61,13 @@ describe('architecture', () => {
   it('calls no other service inside a transaction', () => {
     const outbound = /\b(this\.(people|organization|catalog|caller|http)\b|tokens\.token\(|fetch\()/;
     const offenders = sources.flatMap(({ path, text }) =>
-      callBodies(text, /\b(withTenant|asSystem)\(/g).filter((body) => outbound.test(body)).map(() => path),
+      callBodies(text, /\btransaction\.(run|system)\(/g).filter((body) => outbound.test(body)).map(() => path),
     );
     expect(offenders).toEqual([]);
   });
 
   it('the transaction scan itself finds a call where there is one', () => {
-    const sample = `withTenant(t, async (tx) => { await this.catalog.terms(t); })`;
-    expect(callBodies(sample, /\bwithTenant\(/g).some((b) => /this\.catalog\b/.test(b))).toBe(true);
+    const sample = `this.transaction.run(t, async (em) => { await this.catalog.terms(t); })`;
+    expect(callBodies(sample, /\btransaction\.run\(/g).some((b) => /this\.catalog\b/.test(b))).toBe(true);
   });
 });

@@ -1,7 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { decodeCursor, encodeCursor } from '../common/concurrency';
 import { ApiError } from '../common/errors/api-error';
-import { withTenant } from '../database/db';
+import { TenantTransaction } from '../database/tenant-transaction.service';
 import type { ClientIdsDto } from './dto/client-ids.dto';
 import type { ExpiringDto } from './dto/expiring.dto';
 import type { MovementsDto } from './dto/movements.dto';
@@ -33,18 +33,20 @@ const page = <R extends { id: string }>(rows: R[], limit: number, key: (r: R) =>
  */
 @Injectable()
 export class BillingReportsService {
+  constructor(private readonly transaction: TenantTransaction) {}
+
   /** A client's memberships, newest first. An unknown client, or another gym's, is `active: null, items: []`. */
   clientMemberships(tenantId: string, clientId: string, q: PageDto) {
     const limit = q.limit ?? 50;
     const after = decodeCursor(q.cursor);
-    return withTenant(tenantId, async (tx) => {
-      const { rows } = await tx.query<{ id: string; plan_name: string; starts_at: Date; ends_at: Date; status: string; final_price: string; currency: string; origin: string }>(
+    return this.transaction.run(tenantId, async (em) => {
+      const rows = await em.query<{ id: string; plan_name: string; starts_at: Date; ends_at: Date; status: string; final_price: string; currency: string; origin: string }[]>(
         `SELECT id, plan_name, starts_at, ends_at, status, final_price, currency, origin FROM memberships
           WHERE client_id = $1 AND ($2::timestamptz IS NULL OR (starts_at, id) < ($2, $3::uuid))
           ORDER BY starts_at DESC, id DESC LIMIT $4`,
         [clientId, after ? new Date(after[0]) : null, after?.[1] ?? null, limit + 1],
       );
-      const active = await tx.query<{ id: string; plan_name: string; starts_at: Date; ends_at: Date; final_price: string; currency: string; branches: string[] }>(
+      const active = await em.query<{ id: string; plan_name: string; starts_at: Date; ends_at: Date; final_price: string; currency: string; branches: string[] }[]>(
         `SELECT m.id, m.plan_name, m.starts_at, m.ends_at, m.final_price, m.currency,
                 COALESCE(array_agg(b.branch_id ORDER BY b.branch_id) FILTER (WHERE b.branch_id IS NOT NULL), '{}') AS branches
            FROM memberships m LEFT JOIN membership_branches b ON b.membership_id = m.id AND b.active
@@ -52,7 +54,7 @@ export class BillingReportsService {
           GROUP BY m.id`,
         [clientId],
       );
-      const a = active.rows[0];
+      const a = active[0];
       const p = page(rows, limit, (r) => r.starts_at.toISOString());
       return {
         active: a
@@ -70,8 +72,8 @@ export class BillingReportsService {
   expiring(tenantId: string, q: ExpiringDto) {
     const limit = q.limit ?? 50;
     const after = decodeCursor(q.cursor);
-    return withTenant(tenantId, async (tx) => {
-      const { rows } = await tx.query<{ id: string; client_id: string; ends_at: Date }>(
+    return this.transaction.run(tenantId, async (em) => {
+      const rows = await em.query<{ id: string; client_id: string; ends_at: Date }[]>(
         `SELECT m.id, m.client_id, m.ends_at FROM memberships m
           WHERE m.status = 'ACTIVE' AND m.ends_at >= $1 AND m.ends_at < $2
             AND ($3::uuid IS NULL OR EXISTS (SELECT 1 FROM membership_branches b WHERE b.membership_id = m.id AND b.branch_id = $3 AND b.active))
@@ -88,8 +90,8 @@ export class BillingReportsService {
   payments(tenantId: string, q: PeriodDto) {
     const limit = q.limit ?? 50;
     const after = decodeCursor(q.cursor);
-    return withTenant(tenantId, async (tx) => {
-      const { rows } = await tx.query<{ id: string; client_id: string; amount: string; currency: string; paid_at: Date; method: string; branch_id: string | null; staff: string; receipt_number: number }>(
+    return this.transaction.run(tenantId, async (em) => {
+      const rows = await em.query<{ id: string; client_id: string; amount: string; currency: string; paid_at: Date; method: string; branch_id: string | null; staff: string; receipt_number: number }[]>(
         `SELECT * FROM (
            SELECT p.id, p.client_id, p.amount, p.currency, p.paid_at, m.name AS method, ${SALE_BRANCH} AS branch_id,
                   p.received_by_staff_id AS staff, p.receipt_number
@@ -113,8 +115,8 @@ export class BillingReportsService {
   outstanding(tenantId: string, q: OutstandingDto) {
     const limit = q.limit ?? 50;
     const after = decodeCursor(q.cursor);
-    return withTenant(tenantId, async (tx) => {
-      const { rows } = await tx.query<{ id: string; client_id: string; amount: string; currency: string; due_at: Date | null; overdue: boolean; origin: string; created_at: Date }>(
+    return this.transaction.run(tenantId, async (em) => {
+      const rows = await em.query<{ id: string; client_id: string; amount: string; currency: string; due_at: Date | null; overdue: boolean; origin: string; created_at: Date }[]>(
         `SELECT id, client_id, amount, currency, due_at, origin, created_at,
                 (due_at IS NOT NULL AND due_at < now()) AS overdue
            FROM charges
@@ -137,8 +139,8 @@ export class BillingReportsService {
    * Two currencies are never added: refused, or - with `perCurrency` - kept apart.
    */
   revenue(tenantId: string, q: RevenueDto) {
-    return withTenant(tenantId, async (tx) => {
-      const { rows } = await tx.query<{ currency: string; key: string | null; total: string }>(
+    return this.transaction.run(tenantId, async (em) => {
+      const rows = await em.query<{ currency: string; key: string | null; total: string }[]>(
         `SELECT x.currency, x.key, sum(x.amount)::numeric(14,2)::text AS total FROM (
            SELECT p.currency, p.amount, ${SALE_BRANCH} AS branch_id,
                   CASE $3::text WHEN 'method' THEN m.name WHEN 'branch' THEN (${SALE_BRANCH})::text ELSE NULL END AS key
@@ -171,11 +173,11 @@ export class BillingReportsService {
   enrollments(tenantId: string, q: PeriodDto) {
     const limit = q.limit ?? 50;
     const after = decodeCursor(q.cursor);
-    return withTenant(tenantId, async (tx) => {
+    return this.transaction.run(tenantId, async (em) => {
       const filter = `enrolled_at >= $1 AND enrolled_at < $2 AND ($3::uuid IS NULL OR branch_id = $3)`;
       const args = [new Date(q.from), new Date(q.to), q.branchId ?? null];
-      const count = (await tx.query<{ n: number }>(`SELECT count(*)::int AS n FROM enrollments WHERE ${filter}`, args)).rows[0].n;
-      const { rows } = await tx.query<{ id: string; client_id: string; branch_id: string; enrolled_at: Date }>(
+      const count = (await em.query<{ n: number }[]>(`SELECT count(*)::int AS n FROM enrollments WHERE ${filter}`, args))[0].n;
+      const rows = await em.query<{ id: string; client_id: string; branch_id: string; enrolled_at: Date }[]>(
         `SELECT id, client_id, branch_id, enrolled_at FROM enrollments
           WHERE ${filter} AND ($4::timestamptz IS NULL OR (enrolled_at, id) > ($4, $5::uuid))
           ORDER BY enrolled_at, id LIMIT $6`,
@@ -192,8 +194,8 @@ export class BillingReportsService {
 
   /** Memberships started (by origin), ended and expired in [from, to), by plan; `branchId` is the selling branch. */
   movements(tenantId: string, q: MovementsDto) {
-    return withTenant(tenantId, async (tx) => {
-      const { rows } = await tx.query<{ plan_name: string; enrollments: number; renewals: number; ended: number; expired: number }>(
+    return this.transaction.run(tenantId, async (em) => {
+      const rows = await em.query<{ plan_name: string; enrollments: number; renewals: number; ended: number; expired: number }[]>(
         `SELECT plan_name,
                 count(*) FILTER (WHERE starts_at >= $1 AND starts_at < $2 AND origin = 'ENROLLMENT')::int AS enrollments,
                 count(*) FILTER (WHERE starts_at >= $1 AND starts_at < $2 AND origin = 'RENEWAL')::int AS renewals,
@@ -213,8 +215,8 @@ export class BillingReportsService {
 
   /** The active membership of each of up to 500 clients; those without one are absent. */
   activeMemberships(tenantId: string, q: ClientIdsDto) {
-    return withTenant(tenantId, async (tx) => {
-      const { rows } = await tx.query<{ client_id: string; id: string; plan_name: string; ends_at: Date }>(
+    return this.transaction.run(tenantId, async (em) => {
+      const rows = await em.query<{ client_id: string; id: string; plan_name: string; ends_at: Date }[]>(
         `SELECT client_id, id, plan_name, ends_at FROM memberships
           WHERE client_id = ANY($1::uuid[]) AND status = 'ACTIVE' AND ends_at > now()`,
         [q.clientIds],

@@ -1,7 +1,8 @@
 import { createHash } from 'node:crypto';
+import type { EntityManager } from 'typeorm';
 import { Injectable } from '@nestjs/common';
 import { ApiError } from '../common/errors/api-error';
-import { type Tx, withTenant } from '../database/db';
+import { TenantTransaction } from '../database/tenant-transaction.service';
 import type { IdempotentRequest } from './interfaces/idempotent-request.interface';
 import type { Stored } from './interfaces/stored-answer.interface';
 
@@ -34,25 +35,27 @@ function canonical(v: unknown): string {
  */
 @Injectable()
 export class IdempotencyService {
+  constructor(private readonly transaction: TenantTransaction) {}
+
   /** Before any outbound call: a key already answered returns its answer at once. */
   async lookup(req: IdempotentRequest): Promise<Stored | undefined> {
-    return withTenant(req.tenantId, (tx) => this.read(tx, req));
+    return this.transaction.run(req.tenantId, (em) => this.read(em, req));
   }
 
   /** First in the transaction. Undefined: this request owns the key and proceeds. */
-  async claim(tx: Tx, req: IdempotentRequest): Promise<Stored | undefined> {
-    const { rowCount } = await tx.query(
-      `INSERT INTO idempotency_keys (tenant_id, key, request_hash) VALUES ($1, $2, $3) ON CONFLICT DO NOTHING`,
+  async claim(em: EntityManager, req: IdempotentRequest): Promise<Stored | undefined> {
+    const inserted = await em.query<unknown[]>(
+      `INSERT INTO idempotency_keys (tenant_id, key, request_hash) VALUES ($1, $2, $3) ON CONFLICT DO NOTHING RETURNING 1`,
       [req.tenantId, req.key, req.hash],
     );
-    if (rowCount === 1) return undefined;
-    const stored = await this.read(tx, req);
+    if (inserted.length === 1) return undefined;
+    const stored = await this.read(em, req);
     if (!stored) throw ApiError.conflict('idempotency-key-reused', 'This Idempotency-Key is in use');
     return stored;
   }
 
-  async record(tx: Tx, req: IdempotentRequest, status: number, body: unknown): Promise<void> {
-    await tx.query('UPDATE idempotency_keys SET response_status = $3, response_body = $4 WHERE tenant_id = $1 AND key = $2', [
+  async record(em: EntityManager, req: IdempotentRequest, status: number, body: unknown): Promise<void> {
+    await em.query('UPDATE idempotency_keys SET response_status = $3, response_body = $4 WHERE tenant_id = $1 AND key = $2', [
       req.tenantId,
       req.key,
       status,
@@ -60,8 +63,8 @@ export class IdempotencyService {
     ]);
   }
 
-  private async read(tx: Tx, req: IdempotentRequest): Promise<Stored | undefined> {
-    const { rows } = await tx.query<{ request_hash: string; response_status: number | null; response_body: unknown }>(
+  private async read(em: EntityManager, req: IdempotentRequest): Promise<Stored | undefined> {
+    const rows = await em.query<{ request_hash: string; response_status: number | null; response_body: unknown }[]>(
       'SELECT request_hash, response_status, response_body FROM idempotency_keys WHERE tenant_id = $1 AND key = $2',
       [req.tenantId, req.key],
     );

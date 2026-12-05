@@ -58,7 +58,7 @@ export async function serve(core: INestApplicationContext, ports?: { application
   };
 }
 
-/** Listeners first, then the core: sweeper, relay, broker, pool. */
+/** Listeners first, then the core: sweeper, relay, broker, data source. */
 export async function shutdown(core: INestApplicationContext, listeners: Listeners): Promise<void> {
   for (const app of Object.values(listeners)) await app.close();
   await core.close();
