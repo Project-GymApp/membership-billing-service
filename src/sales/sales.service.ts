@@ -2,11 +2,15 @@ import { randomUUID } from 'node:crypto';
 import { Injectable } from '@nestjs/common';
 import { pgCode, pgConstraint } from '../common/concurrency';
 import { ApiError } from '../common/errors/api-error';
-import { Dependencies, type OperatingConfiguration, type PurchasableTerms } from '../clients/dependencies';
+import { CatalogClient } from '../clients/catalog.client';
+import type { OperatingConfiguration } from '../clients/interfaces/operating-configuration.interface';
+import type { PurchasableTerms } from '../clients/interfaces/purchasable-terms.interface';
+import { OrganizationClient } from '../clients/organization.client';
+import { PeopleClient } from '../clients/people.client';
 import { type Tx, withTenant } from '../database/db';
 import type { SoldTerms } from '../memberships/interfaces/new-membership.interface';
-import { insertMembership, latestMembershipId, lockActive } from '../memberships/memberships.mapper';
-import { announce } from '../messaging/outbox';
+import { MembershipRecords } from '../memberships/membership-records.service';
+import { OutboxService } from '../messaging/outbox.service';
 import { Metrics } from '../observability/metrics';
 import { membershipEnd } from '../pricing/duration';
 import { fromCents, price, sqlMoney, toCents } from '../pricing/pricing';
@@ -46,9 +50,13 @@ const UNIQUE: Record<string, () => ApiError> = {
 @Injectable()
 export class SalesService {
   constructor(
-    private readonly deps: Dependencies,
+    private readonly people: PeopleClient,
+    private readonly organization: OrganizationClient,
+    private readonly catalog: CatalogClient,
     private readonly metrics: Metrics,
     private readonly idempotency: IdempotencyService,
+    private readonly records: MembershipRecords,
+    private readonly outbox: OutboxService,
   ) {}
 
   async quote(session: Session, dto: QuoteDto): Promise<Figures> {
@@ -80,7 +88,7 @@ export class SalesService {
          VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
         [enrollmentId, tenantId, dto.clientId, dto.branchId, sqlMoney(feeCents), facts.config.currency, now, session.staffId, dto.notes ?? null],
       );
-      const membershipId = await insertMembership(tx, {
+      const membershipId = await this.records.insertMembership(tx, {
         tenantId, clientId: dto.clientId, origin: 'ENROLLMENT', enrollmentId, previousMembershipId: null,
         staffId: session.staffId, sold, startsAt: now, endsAt,
       });
@@ -92,9 +100,9 @@ export class SalesService {
       if (feeCents > 0) charges.push({ origin: 'ENROLLMENT_FEE', cents: feeCents, enrollmentId });
       charges.push({ origin: 'MEMBERSHIP', cents: sold.finalCents, membershipId });
 
-      await announce(tx, { tenantId, eventType: 'billing.enrollment.completed', actorStaffId: session.staffId,
+      await this.outbox.announce(tx, { tenantId, eventType: 'billing.enrollment.completed', actorStaffId: session.staffId,
         payload: { enrollmentId, clientId: dto.clientId, branchId: dto.branchId, membershipId } });
-      await announce(tx, { tenantId, eventType: 'billing.membership.created', actorStaffId: session.staffId,
+      await this.outbox.announce(tx, { tenantId, eventType: 'billing.membership.created', actorStaffId: session.staffId,
         payload: membershipPayload(membershipId, dto.clientId, sold, now, endsAt) });
       for (const c of charges) {
         const chargeId = randomUUID();
@@ -104,10 +112,10 @@ export class SalesService {
           [chargeId, tenantId, dto.clientId, c.origin, c.enrollmentId ?? null, c.membershipId ?? null, sqlMoney(c.cents),
             facts.config.currency, payment.paymentId, session.staffId],
         );
-        await announceCharge(tx, session, chargeId, dto.clientId, c.cents, c.origin, null);
-        await announceSettled(tx, session, chargeId, payment.paymentId, dto.clientId);
+        await this.announceCharge(tx, session, chargeId, dto.clientId, c.cents, c.origin, null);
+        await this.announceSettled(tx, session, chargeId, payment.paymentId, dto.clientId);
       }
-      await announcePayment(tx, session, payment, dto.clientId);
+      await this.announcePayment(tx, session, payment, dto.clientId);
       return { enrollmentId, membershipId, paymentId: payment.paymentId, receiptNumber: payment.receiptNumber };
     });
   }
@@ -140,15 +148,15 @@ export class SalesService {
            VALUES ($1, $2, $3, 'RENEWAL', $4, $5, $6, $7, 'PENDING', $8)`,
           [chargeId, tenantId, dto.clientId, sqlMoney(sold.finalCents), sold.currency, JSON.stringify(held), dueAt, session.staffId],
         );
-        await announceCharge(tx, session, chargeId, dto.clientId, sold.finalCents, 'RENEWAL', dueAt);
+        await this.announceCharge(tx, session, chargeId, dto.clientId, sold.finalCents, 'RENEWAL', dueAt);
         return { chargeId, dueAt: dueAt.toISOString() };
       }
 
       const pay = dto.payNow!;
-      await refuseWhileActive(tx, tenantId, dto.clientId);
+      await this.refuseWhileActive(tx, tenantId, dto.clientId);
       const endsAt = membershipEnd(now, facts.terms.durationValue, facts.terms.durationUnit, facts.config.timezone);
-      const previous = await latestMembershipId(tx, dto.clientId);
-      const membershipId = await insertMembership(tx, {
+      const previous = await this.records.latestMembershipId(tx, dto.clientId);
+      const membershipId = await this.records.insertMembership(tx, {
         tenantId, clientId: dto.clientId, origin: 'RENEWAL', enrollmentId: null, previousMembershipId: previous,
         staffId: session.staffId, sold, startsAt: now, endsAt,
       });
@@ -162,11 +170,11 @@ export class SalesService {
          VALUES ($1, $2, $3, 'RENEWAL', $4, $5, $6, $7, 'PAID', $8, $9)`,
         [chargeId, tenantId, dto.clientId, membershipId, sqlMoney(sold.finalCents), sold.currency, JSON.stringify(held), payment.paymentId, session.staffId],
       );
-      await announce(tx, { tenantId, eventType: 'billing.membership.renewed', actorStaffId: session.staffId,
+      await this.outbox.announce(tx, { tenantId, eventType: 'billing.membership.renewed', actorStaffId: session.staffId,
         payload: { ...membershipPayload(membershipId, dto.clientId, sold, now, endsAt), previousMembershipId: previous } });
-      await announceCharge(tx, session, chargeId, dto.clientId, sold.finalCents, 'RENEWAL', null);
-      await announceSettled(tx, session, chargeId, payment.paymentId, dto.clientId);
-      await announcePayment(tx, session, payment, dto.clientId);
+      await this.announceCharge(tx, session, chargeId, dto.clientId, sold.finalCents, 'RENEWAL', null);
+      await this.announceSettled(tx, session, chargeId, payment.paymentId, dto.clientId);
+      await this.announcePayment(tx, session, payment, dto.clientId);
       return { membershipId, chargeId, paymentId: payment.paymentId, receiptNumber: payment.receiptNumber };
     });
   }
@@ -179,8 +187,8 @@ export class SalesService {
 
     // Settling is a sale: the client must still be active, and the dates use today's timezone.
     const [, config] = await settledInOrder([
-      this.deps.activeClient(session.tenantId, dto.clientId),
-      this.deps.configuration(session.token),
+      this.people.activeClient(session.tenantId, dto.clientId),
+      this.organization.configuration(session.token),
     ] as const);
     const now = new Date();
     const tenantId = session.tenantId;
@@ -202,7 +210,7 @@ export class SalesService {
         throw new ApiError(422, 'amount-mismatch', 'A payment is exactly what its charges owe', undefined, [], { owed: fromCents(owed) });
       }
 
-      await refuseWhileActive(tx, tenantId, dto.clientId);
+      await this.refuseWhileActive(tx, tenantId, dto.clientId);
       const payment = await insertPayment(tx, session, {
         clientId: dto.clientId, methodId: dto.paymentMethodId, amountCents: owed, currency: rows[0].currency,
         paidAt: now, reference: dto.reference, notes: dto.notes,
@@ -211,8 +219,8 @@ export class SalesService {
       for (const charge of rows) {
         const held = charge.terms!;
         const endsAt = membershipEnd(now, held.terms.durationValue, held.terms.durationUnit, config.timezone);
-        const previous = await latestMembershipId(tx, dto.clientId);
-        const membershipId = await insertMembership(tx, {
+        const previous = await this.records.latestMembershipId(tx, dto.clientId);
+        const membershipId = await this.records.insertMembership(tx, {
           tenantId, clientId: dto.clientId, origin: 'RENEWAL', enrollmentId: null, previousMembershipId: previous,
           staffId: session.staffId, sold: held, startsAt: now, endsAt,
         });
@@ -221,11 +229,11 @@ export class SalesService {
           `UPDATE charges SET status = 'PAID', payment_id = $2, membership_id = $3, updated_at = now() WHERE id = $1`,
           [charge.id, payment.paymentId, membershipId],
         );
-        await announce(tx, { tenantId, eventType: 'billing.membership.renewed', actorStaffId: session.staffId,
+        await this.outbox.announce(tx, { tenantId, eventType: 'billing.membership.renewed', actorStaffId: session.staffId,
           payload: { ...membershipPayload(membershipId, dto.clientId, held, now, endsAt), previousMembershipId: previous } });
-        await announceSettled(tx, session, charge.id, payment.paymentId, dto.clientId);
+        await this.announceSettled(tx, session, charge.id, payment.paymentId, dto.clientId);
       }
-      await announcePayment(tx, session, payment, dto.clientId);
+      await this.announcePayment(tx, session, payment, dto.clientId);
       return { paymentId: payment.paymentId, receiptNumber: payment.receiptNumber, membershipIds };
     });
   }
@@ -233,15 +241,15 @@ export class SalesService {
   /** Catalog C9, for the sale form. */
   branchPlans(session: Session, branchId: string, limit?: number, cursor?: string): Promise<Record<string, unknown>> {
     const qs = new URLSearchParams({ ...(limit ? { limit: String(limit) } : {}), ...(cursor ? { cursor } : {}) }).toString();
-    return this.deps.branchPlans(session.tenantId, branchId, qs ? `?${qs}` : '');
+    return this.catalog.branchPlans(session.tenantId, branchId, qs ? `?${qs}` : '');
   }
 
   private async gather(session: Session, dto: { clientId: string; branchId: string; planId: string; code?: string }): Promise<Facts> {
     const [, , config, terms] = await settledInOrder([
-      this.deps.activeClient(session.tenantId, dto.clientId),
-      this.deps.activeBranch(dto.branchId, session.token),
-      this.deps.configuration(session.token),
-      this.deps.terms(session.tenantId, dto.planId, dto.branchId, dto.code, new Date()),
+      this.people.activeClient(session.tenantId, dto.clientId),
+      this.organization.activeBranch(dto.branchId, session.token),
+      this.organization.configuration(session.token),
+      this.catalog.terms(session.tenantId, dto.planId, dto.branchId, dto.code, new Date()),
     ] as const);
     return { terms, config };
   }
@@ -269,6 +277,31 @@ export class SalesService {
       this.metrics.sale(kind, final instanceof ApiError ? final.slug : 'error');
       throw final;
     }
+  }
+
+  /** A renewal is paid only when the client holds no active membership. */
+  private async refuseWhileActive(tx: Tx, tenantId: string, clientId: string): Promise<void> {
+    const active = await this.records.lockActive(tx, tenantId, clientId);
+    if (active) {
+      throw ApiError.conflict('membership-still-active', 'A renewal is paid once the current membership is over', {
+        endsAt: active.ends_at.toISOString(),
+      });
+    }
+  }
+
+  private announceCharge(tx: Tx, s: Session, chargeId: string, clientId: string, cents: number, origin: string, dueAt: Date | null) {
+    return this.outbox.announce(tx, { tenantId: s.tenantId, eventType: 'billing.charge.created', actorStaffId: s.staffId,
+      payload: { chargeId, clientId, amount: fromCents(cents), origin, dueAt: dueAt?.toISOString() ?? null } });
+  }
+
+  private announceSettled(tx: Tx, s: Session, chargeId: string, paymentId: string, clientId: string) {
+    return this.outbox.announce(tx, { tenantId: s.tenantId, eventType: 'billing.charge.settled', actorStaffId: s.staffId,
+      payload: { chargeId, paymentId, clientId } });
+  }
+
+  private announcePayment(tx: Tx, s: Session, p: PaymentRecord, clientId: string) {
+    return this.outbox.announce(tx, { tenantId: s.tenantId, eventType: 'billing.payment.registered', actorStaffId: s.staffId,
+      payload: { paymentId: p.paymentId, clientId, amount: fromCents(p.amountCents), paymentMethodName: p.methodName, receiptNumber: p.receiptNumber } });
   }
 }
 
@@ -313,16 +346,6 @@ function soldTerms({ terms, config }: Facts, branchId: string): SoldTerms {
   return { terms, branchId, discountCents: p.discountCents, finalCents: p.finalCents, currency: config.currency };
 }
 
-/** Clarification Q1: a renewal is paid only when the client holds no active membership. */
-async function refuseWhileActive(tx: Tx, tenantId: string, clientId: string): Promise<void> {
-  const active = await lockActive(tx, tenantId, clientId);
-  if (active) {
-    throw ApiError.conflict('membership-still-active', 'A renewal is paid once the current membership is over', {
-      endsAt: active.ends_at.toISOString(),
-    });
-  }
-}
-
 interface PaymentRecord {
   readonly paymentId: string;
   readonly receiptNumber: number;
@@ -365,19 +388,4 @@ function membershipPayload(membershipId: string, clientId: string, sold: SoldTer
     endsAt: endsAt.toISOString(),
     finalPrice: fromCents(sold.finalCents),
   };
-}
-
-function announceCharge(tx: Tx, s: Session, chargeId: string, clientId: string, cents: number, origin: string, dueAt: Date | null) {
-  return announce(tx, { tenantId: s.tenantId, eventType: 'billing.charge.created', actorStaffId: s.staffId,
-    payload: { chargeId, clientId, amount: fromCents(cents), origin, dueAt: dueAt?.toISOString() ?? null } });
-}
-
-function announceSettled(tx: Tx, s: Session, chargeId: string, paymentId: string, clientId: string) {
-  return announce(tx, { tenantId: s.tenantId, eventType: 'billing.charge.settled', actorStaffId: s.staffId,
-    payload: { chargeId, paymentId, clientId } });
-}
-
-function announcePayment(tx: Tx, s: Session, p: PaymentRecord, clientId: string) {
-  return announce(tx, { tenantId: s.tenantId, eventType: 'billing.payment.registered', actorStaffId: s.staffId,
-    payload: { paymentId: p.paymentId, clientId, amount: fromCents(p.amountCents), paymentMethodName: p.methodName, receiptNumber: p.receiptNumber } });
 }

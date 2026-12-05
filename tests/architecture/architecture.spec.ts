@@ -57,7 +57,7 @@ describe('architecture', () => {
 
   it('uses asSystem only in the relay, the expiry sweeper and readiness', () => {
     const users = sources.filter(({ path, text }) => path !== 'database/db.ts' && /\basSystem\(/.test(text)).map((s) => s.path).sort();
-    expect(users).toEqual(['health/database-health.indicator.ts', 'memberships/expiry.sweeper.ts', 'messaging/relay.ts']);
+    expect(users).toEqual(['health/database-health.indicator.ts', 'memberships/expiry.sweeper.ts', 'messaging/relay.service.ts']);
   });
 
   it('opens and closes the pool only in the database module', () => {
@@ -65,13 +65,13 @@ describe('architecture', () => {
     expect(users).toEqual(['database/database.module.ts']);
   });
 
-  it('reaches other services only through src/clients', () => {
-    const users = sources.filter(({ path, text }) => !path.startsWith('clients/') && /\bfetch\(/.test(text)).map((s) => s.path);
-    expect(users).toEqual([]);
+  it('reaches other services only through src/clients, over HttpService', () => {
+    expect(sources.filter(({ text }) => /\bfetch\(/.test(text)).map((s) => s.path)).toEqual([]);
+    expect(sources.filter(({ path, text }) => !path.startsWith('clients/') && /@nestjs\/axios|from 'axios'/.test(text)).map((s) => s.path)).toEqual([]);
   });
 
-  it('calls no other service inside a transaction (001 FR-242)', () => {
-    const outbound = /\b(deps\.|this\.deps\b|getJson\(|fetch\(|tokens\.token\(|Dependencies\b)/;
+  it('calls no other service inside a transaction', () => {
+    const outbound = /\b(this\.(people|organization|catalog|caller|http)\b|tokens\.token\(|fetch\()/;
     const offenders = sources.flatMap(({ path, text }) =>
       callBodies(text, /\b(withTenant|asSystem)\(/g).filter((body) => outbound.test(body)).map(() => path),
     );
@@ -79,7 +79,7 @@ describe('architecture', () => {
   });
 
   it('the transaction scan itself finds a call where there is one', () => {
-    const sample = `withTenant(t, async (tx) => { await this.deps.terms(t); })`;
-    expect(callBodies(sample, /\bwithTenant\(/g).some((b) => /this\.deps\b/.test(b))).toBe(true);
+    const sample = `withTenant(t, async (tx) => { await this.catalog.terms(t); })`;
+    expect(callBodies(sample, /\bwithTenant\(/g).some((b) => /this\.catalog\b/.test(b))).toBe(true);
   });
 });

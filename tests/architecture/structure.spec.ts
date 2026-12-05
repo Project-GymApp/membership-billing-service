@@ -25,10 +25,7 @@ const EXPORTED_TYPE = /^export (interface|type) /m;
 
 /** Files not yet split; empties by T053, then this list goes. */
 const PENDING: string[] = [
-  'clients/dependencies.ts',
-  'clients/http.ts',
   'database/db.ts',
-  'messaging/outbox.ts',
 ];
 
 function violations(): string[] {

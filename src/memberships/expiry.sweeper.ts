@@ -2,7 +2,7 @@ import { Injectable } from '@nestjs/common';
 import { asSystem, withTenant } from '../database/db';
 import { Logger, errorCode } from '../observability/logging';
 import { Metrics } from '../observability/metrics';
-import { expireIfDue } from './memberships.mapper';
+import { MembershipRecords } from './membership-records.service';
 
 const BATCH = 200;
 
@@ -20,7 +20,10 @@ export class ExpirySweeper {
   private running = false;
   private readonly log = new Logger('expiry');
 
-  constructor(private readonly metrics: Metrics) {}
+  constructor(
+    private readonly metrics: Metrics,
+    private readonly records: MembershipRecords,
+  ) {}
 
   start(intervalMs: number): void {
     void this.sweep();
@@ -47,7 +50,7 @@ export class ExpirySweeper {
       );
       for (const due of rows) {
         const done = await withTenant(due.tenant_id, async (tx) => {
-          const changed = await expireIfDue(tx, due.tenant_id, due.membership_id);
+          const changed = await this.records.expireIfDue(tx, due.tenant_id, due.membership_id);
           // Already expired or ended elsewhere: close its row. An ACTIVE one not yet past its end stays open, for readiness to see.
           if (!changed) {
             await tx.query(

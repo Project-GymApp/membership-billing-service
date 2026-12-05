@@ -1,11 +1,14 @@
 import { type DynamicModule, type INestApplicationContext, Module } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { Dependencies } from './clients/dependencies';
+import { CatalogClient } from './clients/catalog.client';
+import { OrganizationClient } from './clients/organization.client';
+import { PeopleClient } from './clients/people.client';
+import { OutboxService } from './messaging/outbox.service';
 import { Metrics } from './observability/metrics';
 import { Keys } from './security/keys.service';
 
 /** What feature modules may inject from the core. */
-const SHARED = [ConfigService, Metrics, Keys, Dependencies];
+const SHARED = [ConfigService, Metrics, Keys, PeopleClient, OrganizationClient, CatalogClient, OutboxService];
 
 @Module({})
 export class SharedModule {

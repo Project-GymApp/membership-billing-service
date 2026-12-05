@@ -1,15 +1,15 @@
 import amqplib, { type ChannelModel, type ConfirmChannel } from 'amqplib';
 import { Logger, errorCode } from '../observability/logging';
 
-/** This service's exchange; routing key = event type (001 events.md, *Routing*). */
+/** This service's exchange; the routing key is the event type. */
 export const BILLING_EXCHANGE = 'virtue.billing';
 
 /**
  * Publishes only. `start()` never throws: the service starts and serves with the
- * broker down, and events wait in the outbox (FR-041). A drop schedules a
+ * broker down, and events wait in the outbox. A drop schedules a
  * reconnect. A publish resolves only on the broker's confirm.
  */
-export class Broker {
+export class BrokerService {
   private connection?: ChannelModel;
   private channel?: ConfirmChannel;
   private stopped = false;

@@ -1,10 +1,11 @@
 import { Injectable } from '@nestjs/common';
-import { Dependencies } from '../clients/dependencies';
+import { OrganizationClient } from '../clients/organization.client';
+import { PeopleClient } from '../clients/people.client';
 import { decodeCursor, encodeCursor } from '../common/concurrency';
 import { ApiError } from '../common/errors/api-error';
 import type { Session } from '../common/interfaces/session.interface';
 import { type Tx, withTenant } from '../database/db';
-import { announce } from '../messaging/outbox';
+import { OutboxService } from '../messaging/outbox.service';
 import { chargeView, describe, paymentView } from './charges.mapper';
 import type { ChargesQueryDto } from './dto/charges-query.dto';
 import type { PaymentsQueryDto } from './dto/payments-query.dto';
@@ -20,7 +21,11 @@ const CHARGE_COLUMNS = `c.*, (c.status = 'PENDING' AND c.due_at IS NOT NULL AND 
  */
 @Injectable()
 export class ChargesService {
-  constructor(private readonly deps: Dependencies) {}
+  constructor(
+    private readonly organization: OrganizationClient,
+    private readonly people: PeopleClient,
+    private readonly outbox: OutboxService,
+  ) {}
 
   /** Outstanding first by due date when listing PENDING; otherwise newest first. */
   charges(s: Session, q: ChargesQueryDto) {
@@ -58,7 +63,7 @@ export class ChargesService {
         `UPDATE charges SET status = 'VOIDED', voided_at = now(), voided_by_staff_id = $2, void_reason = $3, updated_at = now() WHERE id = $1`,
         [id, s.staffId, dto.reason],
       );
-      await announce(tx, {
+      await this.outbox.announce(tx, {
         tenantId: s.tenantId,
         eventType: 'billing.charge.voided',
         actorStaffId: s.staffId,
@@ -105,9 +110,9 @@ export class ChargesService {
   async receipt(s: Session, id: string) {
     const { p, charges } = await withTenant(s.tenantId, async (tx) => ({ p: await findPayment(tx, id), charges: await settledBy(tx, id) }));
     const [gymName, clientName, staffName] = await Promise.all([
-      this.deps.gymName(s.tenantId),
-      this.deps.personName(s.tenantId, 'clients', p.client_id),
-      this.deps.personName(s.tenantId, 'staff', p.received_by_staff_id),
+      this.organization.gymName(s.tenantId),
+      this.people.personName(s.tenantId, 'clients', p.client_id),
+      this.people.personName(s.tenantId, 'staff', p.received_by_staff_id),
     ]);
     return {
       receiptNumber: p.receipt_number,

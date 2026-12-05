@@ -1,21 +1,24 @@
 import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
+import { HttpService } from '@nestjs/axios';
 import { Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { type KeyLike, SignJWT, importPKCS8 } from 'jose';
+import { firstValueFrom } from 'rxjs';
 import { ApiError } from '../common/errors/api-error';
 import type { AppConfig } from '../config/app-config';
 import { Logger, errorCode } from '../observability/logging';
 import { Metrics } from '../observability/metrics';
+import { bodyOf } from './http';
 
 /**
- * This service's own C21 tokens (research R-405): a `private_key_jwt`
+ * This service's own service tokens: a `private_key_jwt`
  * assertion signed with this service's key proves it is `billing`; Auth
  * answers with a 5-minute token for one audience. One token is cached per
  * audience and renewed a minute before it expires; concurrent callers share
  * one request. While Auth is down the cached token is used until it expires;
  * after that outbound calls fail closed (`503`), exactly as if the callee
- * were down (001 C21).
+ * were down.
  *
  * The private key is read from a file once; it is never logged and never
  * leaves this process.
@@ -37,6 +40,7 @@ export class ServiceTokenClient {
   private readonly log = new Logger('service-token');
 
   constructor(
+    private readonly http: HttpService,
     private readonly config: ConfigService<AppConfig, true>,
     private readonly metrics: Metrics,
   ) {}
@@ -47,13 +51,13 @@ export class ServiceTokenClient {
     if (cached && cached.expiresAt - RENEW_BEFORE_MS > now) return cached.token;
     let pending = this.inFlight.get(audience);
     if (!pending) {
-      pending = this.fetch(audience, cached, now).finally(() => this.inFlight.delete(audience));
+      pending = this.obtain(audience, cached, now).finally(() => this.inFlight.delete(audience));
       this.inFlight.set(audience, pending);
     }
     return pending;
   }
 
-  private async fetch(audience: string, cached: Cached | undefined, now: number): Promise<string> {
+  private async obtain(audience: string, cached: Cached | undefined, now: number): Promise<string> {
     try {
       const form = new URLSearchParams({
         grant_type: 'client_credentials',
@@ -61,14 +65,16 @@ export class ServiceTokenClient {
         client_assertion: await this.assertion(),
         audience,
       });
-      const res = await fetch(this.config.get('AUTH_TOKEN_URL', { infer: true }), {
-        method: 'POST',
-        headers: { 'content-type': 'application/x-www-form-urlencoded' },
-        body: form,
-        signal: AbortSignal.timeout(this.config.get('DEPENDENCY_TIMEOUT_MS', { infer: true })),
-      });
-      const body = (await res.json().catch(() => ({}))) as { access_token?: unknown; expires_in?: unknown };
-      if (!res.ok || typeof body.access_token !== 'string' || typeof body.expires_in !== 'number') {
+      const res = await firstValueFrom(
+        this.http.post(this.config.get('AUTH_TOKEN_URL', { infer: true }), form, {
+          headers: { 'content-type': 'application/x-www-form-urlencoded' },
+          validateStatus: () => true,
+          signal: AbortSignal.timeout(this.config.get('DEPENDENCY_TIMEOUT_MS', { infer: true })),
+        }),
+      );
+      const body = bodyOf(res.data);
+      const ok = res.status >= 200 && res.status < 300;
+      if (!ok || typeof body.access_token !== 'string' || typeof body.expires_in !== 'number') {
         throw new Error(`token endpoint answered ${res.status}`);
       }
       this.metrics.call('auth', 'ok');
@@ -77,7 +83,7 @@ export class ServiceTokenClient {
     } catch (err) {
       this.metrics.call('auth', 'unavailable');
       this.log.warn('no service token from Auth', { detail: `${audience}: ${errorCode(err)}` });
-      // Still valid, though due for renewal: keep using it (001 C21).
+      // Still valid, though due for renewal: keep using it.
       if (cached && cached.expiresAt > now) return cached.token;
       throw ApiError.dependencyUnavailable();
     }

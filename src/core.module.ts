@@ -1,7 +1,6 @@
 import { type DynamicModule, Module } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
-import { Dependencies } from './clients/dependencies';
-import { ServiceTokenClient } from './clients/service-token.client';
+import { ClientsModule } from './clients/clients.module';
 import { loadConfig } from './config/app-config';
 import { DatabaseModule } from './database/database.module';
 import { ExpiryModule } from './memberships/expiry.module';
@@ -26,10 +25,11 @@ export class CoreModule {
         ObservabilityModule,
         DatabaseModule,
         MessagingModule,
+        ClientsModule,
         ExpiryModule,
       ],
-      providers: [Keys, ServiceTokenClient, Dependencies],
-      exports: [Keys, ServiceTokenClient, Dependencies],
+      providers: [Keys],
+      exports: [Keys],
     };
   }
 }

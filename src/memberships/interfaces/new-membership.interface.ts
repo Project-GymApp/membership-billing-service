@@ -1,4 +1,4 @@
-import type { PurchasableTerms } from '../../clients/dependencies';
+import type { PurchasableTerms } from '../../clients/interfaces/purchasable-terms.interface';
 
 /** What a sale fixed, copied into the membership and never refreshed. */
 export interface SoldTerms {

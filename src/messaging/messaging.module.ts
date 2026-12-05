@@ -2,26 +2,28 @@ import { Module, type OnApplicationBootstrap, type OnModuleDestroy } from '@nest
 import { ConfigService } from '@nestjs/config';
 import type { AppConfig } from '../config/app-config';
 import { ObservabilityModule } from '../observability/observability.module';
-import { Broker } from './broker';
-import { Relay } from './relay';
+import { BrokerService } from './broker.service';
+import { OutboxService } from './outbox.service';
+import { RelayService } from './relay.service';
 
-/** The broker connection and the outbox relay, once per process; stopped before the pool closes. */
+/** The broker connection, the outbox writer and its relay, once per process; stopped before the pool closes. */
 @Module({
   imports: [ObservabilityModule],
   providers: [
     {
-      provide: Broker,
+      provide: BrokerService,
       inject: [ConfigService],
-      useFactory: (config: ConfigService<AppConfig, true>) => new Broker(config.get('BROKER_URL', { infer: true })),
+      useFactory: (config: ConfigService<AppConfig, true>) => new BrokerService(config.get('BROKER_URL', { infer: true })),
     },
-    Relay,
+    RelayService,
+    OutboxService,
   ],
-  exports: [Broker, Relay],
+  exports: [BrokerService, RelayService, OutboxService],
 })
 export class MessagingModule implements OnApplicationBootstrap, OnModuleDestroy {
   constructor(
-    private readonly broker: Broker,
-    private readonly relay: Relay,
+    private readonly broker: BrokerService,
+    private readonly relay: RelayService,
     private readonly config: ConfigService<AppConfig, true>,
   ) {}
 

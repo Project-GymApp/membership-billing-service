@@ -1,16 +1,17 @@
 import { Injectable } from '@nestjs/common';
-import { Dependencies } from '../clients/dependencies';
+import { OrganizationClient } from '../clients/organization.client';
 import { decodeCursor, encodeCursor } from '../common/concurrency';
 import { ApiError } from '../common/errors/api-error';
 import type { Session } from '../common/interfaces/session.interface';
 import { type Tx, withTenant } from '../database/db';
-import { announce } from '../messaging/outbox';
+import { OutboxService } from '../messaging/outbox.service';
 import type { EndMembershipDto } from './dto/end-membership.dto';
 import type { EndingQueryDto } from './dto/ending-query.dto';
 import type { SetBranchesDto } from './dto/set-branches.dto';
 import type { MembershipRow } from './interfaces/membership-row.interface';
 import type { MembershipView } from './interfaces/membership-view.interface';
-import { authorizedBranches, membershipView } from './memberships.mapper';
+import { MembershipRecords } from './membership-records.service';
+import { membershipView } from './memberships.mapper';
 
 const notActive = () => ApiError.conflict('membership-not-active', 'Only an active membership can change');
 
@@ -21,7 +22,11 @@ const notActive = () => ApiError.conflict('membership-not-active', 'Only an acti
  */
 @Injectable()
 export class MembershipsService {
-  constructor(private readonly deps: Dependencies) {}
+  constructor(
+    private readonly organization: OrganizationClient,
+    private readonly records: MembershipRecords,
+    private readonly outbox: OutboxService,
+  ) {}
 
   /** The client's enrollment, active membership and full history, newest first. */
   forClient(s: Session, clientId: string) {
@@ -30,7 +35,7 @@ export class MembershipsService {
         'SELECT id, branch_id, enrollment_fee, currency, enrolled_at FROM enrollments WHERE client_id = $1', [clientId]);
       const { rows } = await tx.query<MembershipRow>(
         'SELECT * FROM memberships WHERE client_id = $1 ORDER BY starts_at DESC, created_at DESC', [clientId]);
-      const branches = await authorizedBranches(tx, rows.map((r) => r.id));
+      const branches = await this.records.authorizedBranches(tx, rows.map((r) => r.id));
       const items = rows.map((r) => membershipView(r, branches.get(r.id)!));
       const e = enrollment.rows[0];
       return {
@@ -42,7 +47,7 @@ export class MembershipsService {
   }
 
   get(s: Session, id: string): Promise<MembershipView> {
-    return withTenant(s.tenantId, async (tx) => view(tx, await find(tx, id)));
+    return withTenant(s.tenantId, async (tx) => this.view(tx, await find(tx, id)));
   }
 
   /** Active memberships ending in [from, to), optionally authorizing a branch. */
@@ -59,7 +64,7 @@ export class MembershipsService {
         [new Date(q.endingFrom), new Date(q.endingTo), q.branchId ?? null, after ? new Date(after[0]) : null, after?.[1] ?? null, limit + 1],
       );
       const page = rows.slice(0, limit);
-      const branches = await authorizedBranches(tx, page.map((r) => r.id));
+      const branches = await this.records.authorizedBranches(tx, page.map((r) => r.id));
       const last = page[page.length - 1];
       return {
         items: page.map((r) => membershipView(r, branches.get(r.id)!)),
@@ -75,7 +80,7 @@ export class MembershipsService {
     if (current.status !== 'ACTIVE') throw notActive();
     const adding = dto.branchIds.filter((b) => !current.authorizedBranchIds.includes(b));
     // Before the transaction, so no connection is held across a peer call; a branch since closed may stay or go, but not be added.
-    for (const b of adding) await this.deps.activeBranch(b, s.token);
+    for (const b of adding) await this.organization.activeBranch(b, s.token);
 
     return withTenant(s.tenantId, async (tx) => {
       const row = await find(tx, id, true);
@@ -93,7 +98,7 @@ export class MembershipsService {
         `UPDATE memberships SET branches_changed_at = now(), branches_changed_by_staff_id = $2, version = version + 1, updated_at = now() WHERE id = $1`,
         [id, s.staffId],
       );
-      return view(tx, await find(tx, id));
+      return this.view(tx, await find(tx, id));
     });
   }
 
@@ -109,14 +114,18 @@ export class MembershipsService {
         [id, s.staffId, dto.reason || null],
       );
       await tx.query('UPDATE expiry_schedule SET done_at = now() WHERE membership_id = $1 AND done_at IS NULL', [id]);
-      await announce(tx, {
+      await this.outbox.announce(tx, {
         tenantId: s.tenantId,
         eventType: 'billing.membership.ended',
         actorStaffId: s.staffId,
         payload: { membershipId: id, clientId: row.client_id, reason: dto.reason || null },
       });
-      return view(tx, await find(tx, id));
+      return this.view(tx, await find(tx, id));
     });
+  }
+
+  private async view(tx: Tx, row: MembershipRow): Promise<MembershipView> {
+    return membershipView(row, (await this.records.authorizedBranches(tx, [row.id])).get(row.id)!);
   }
 }
 
@@ -127,8 +136,4 @@ async function find(tx: Tx, id: string, lock = false): Promise<MembershipRow> {
   const { rows } = await tx.query<MembershipRow>(`SELECT * FROM memberships WHERE id = $1${lock ? ' FOR UPDATE' : ''}`, [id]);
   if (!rows[0]) throw ApiError.notFound();
   return rows[0];
-}
-
-async function view(tx: Tx, row: MembershipRow): Promise<MembershipView> {
-  return membershipView(row, (await authorizedBranches(tx, [row.id])).get(row.id)!);
 }
