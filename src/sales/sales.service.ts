@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { Injectable } from '@nestjs/common';
 import { pgCode, pgConstraint } from '../common/concurrency';
-import { ApiError } from '../common/error.filter';
+import { ApiError } from '../common/errors/api-error';
 import { Dependencies, type OperatingConfiguration, type PurchasableTerms } from '../clients/dependencies';
 import { type Tx, withTenant } from '../database/db';
 import { insertMembership, latestMembershipId, lockActive, type SoldTerms } from '../memberships/records';
@@ -9,7 +9,7 @@ import { announce } from '../messaging/outbox';
 import { Metrics } from '../observability/metrics';
 import { membershipEnd } from '../pricing/duration';
 import { fromCents, price, sqlMoney, toCents } from '../pricing/pricing';
-import type { Session } from '../security/session.guard';
+import type { Session } from '../common/interfaces/session.interface';
 import type { EnrollDto, PayDto, QuoteDto, RenewDto } from './dto/sales.dto';
 import { type IdempotentRequest, type Stored, claim, lookup, record, requestHash } from './idempotency';
 

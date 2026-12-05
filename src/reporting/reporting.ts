@@ -2,9 +2,10 @@ import { Body, Controller, Get, HttpCode, Injectable, Module, Param, ParseUUIDPi
 import { Transform, Type } from 'class-transformer';
 import { ArrayMaxSize, IsArray, IsBoolean, IsDateString, IsIn, IsInt, IsOptional, IsString, IsUUID, Matches, Max, Min } from 'class-validator';
 import { decodeCursor, encodeCursor } from '../common/concurrency';
-import { ApiError } from '../common/error.filter';
+import { ApiError } from '../common/errors/api-error';
 import { withTenant } from '../database/db';
-import { RequiresServiceScope, type ServiceRequest } from '../security/service-token.guard';
+import { RequiresServiceScope } from '../common/decorators/requires-service-scope.decorator';
+import type { ServiceRequest } from '../common/interfaces/service-request.interface';
 
 /**
  * C14-C16 for Reporting (FR-031-FR-034, contracts/reporting.md): a C21 service

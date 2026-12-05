@@ -2,7 +2,7 @@ import { Injectable } from '@nestjs/common';
 import { Counter, Registry } from 'prom-client';
 
 /**
- * No tenant label (as 005-007): tenant identity is in logs, without a series per
+ * No tenant label: tenant identity is in logs, without a series per
  * gym. Labels are closed sets: event types, sale kinds, outcome codes.
  */
 @Injectable()

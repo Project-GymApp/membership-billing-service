@@ -4,9 +4,9 @@ import { createRemoteJWKSet } from 'jose';
 import type { AppConfig } from '../config/app-config';
 
 /**
- * Auth's published key set (C13), fetched and cached. Staff sessions and
+ * Auth's published key set, fetched and cached. Staff sessions and
  * service tokens are both verified against it locally - this service never
- * calls Auth to authorize a request (001 FR-223).
+ * calls Auth to authorize a request.
  */
 @Injectable()
 export class Keys {

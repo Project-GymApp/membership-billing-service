@@ -1,21 +1,16 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { randomBytes } from 'node:crypto';
 import type { NextFunction, Request, Response } from 'express';
+import type { RequestContext } from './interfaces/request-context.interface';
 
 /**
- * W3C trace context, carried per request (FR-091, Constitution X).
+ * W3C trace context, carried per request.
  *
  * An incoming `traceparent` is adopted when well formed, otherwise one is
  * created. The trace id is the correlation id in every log line, is forwarded
  * on every outbound call, and goes into every envelope this service writes.
  * The tenant joins the context once a request has established one.
  */
-export interface RequestContext {
-  readonly traceId: string;
-  readonly spanId: string;
-  tenantId?: string;
-}
-
 const TRACEPARENT = /^00-([0-9a-f]{32})-([0-9a-f]{16})-[0-9a-f]{2}$/;
 const storage = new AsyncLocalStorage<RequestContext>();
 

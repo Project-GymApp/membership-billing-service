@@ -1,36 +1,9 @@
-import { Controller, Get, Header, Injectable } from '@nestjs/common';
-import { HealthCheck, HealthCheckService, HealthIndicatorService, type HealthCheckResult } from '@nestjs/terminus';
-import { asSystem } from '../database/db';
+import { Controller, Get, Header } from '@nestjs/common';
+import { HealthCheck, HealthCheckService, type HealthCheckResult } from '@nestjs/terminus';
 import { Metrics } from '../observability/metrics';
+import { DatabaseHealthIndicator } from './database-health.indicator';
 
-/**
- * Ready when this service's own database answers and no membership is more than
- * 10 minutes overdue for expiry (research R-409): a stuck sweeper shows here
- * long before SC-007 is missed. People, Organization, Catalog and the broker are
- * not part of readiness. A failure carries no detail.
- */
-const OVERDUE = "interval '10 minutes'";
-
-@Injectable()
-export class DatabaseHealthIndicator {
-  constructor(private readonly indicator: HealthIndicatorService) {}
-
-  async isHealthy(key: string) {
-    const check = this.indicator.check(key);
-    try {
-      const { rows } = await asSystem((tx) =>
-        tx.query<{ overdue: boolean }>(
-          `SELECT EXISTS (SELECT 1 FROM expiry_schedule
-                           WHERE done_at IS NULL AND due_at < now() - ${OVERDUE}) AS overdue`,
-        ),
-      );
-      return rows[0].overdue ? check.down() : check.up();
-    } catch {
-      return check.down();
-    }
-  }
-}
-
+/** Liveness, readiness and metrics on the management port. */
 @Controller()
 export class HealthController {
   constructor(

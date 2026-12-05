@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { ApiError } from '../common/error.filter';
+import { ApiError } from '../common/errors/api-error';
 import { type Tx, withTenant } from '../database/db';
 
 /**

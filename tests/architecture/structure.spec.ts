@@ -25,20 +25,14 @@ const EXPORTED_TYPE = /^export (interface|type) /m;
 
 /** Files not yet split; empties by T053, then this list goes. */
 const PENDING: string[] = [
-  'app.ts',
   'charges/charges.ts',
   'clients/dependencies.ts',
   'clients/http.ts',
-  'common/error.filter.ts',
-  'core.module.ts',
   'database/db.ts',
-  'health/health.controller.ts',
   'memberships/expiry.sweeper.ts',
   'memberships/memberships.ts',
   'memberships/records.ts',
   'messaging/outbox.ts',
-  'observability/correlation.ts',
-  'observability/logging.ts',
   'payment-methods/payment-methods.ts',
   'pricing/duration.ts',
   'pricing/pricing.ts',
@@ -46,8 +40,6 @@ const PENDING: string[] = [
   'sales/dto/sales.dto.ts',
   'sales/idempotency.ts',
   'sales/sales.service.ts',
-  'security/service-token.guard.ts',
-  'security/session.guard.ts',
 ];
 
 function violations(): string[] {

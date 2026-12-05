@@ -3,10 +3,11 @@ import { Transform, Type } from 'class-transformer';
 import { IsBoolean, IsDateString, IsIn, IsInt, IsOptional, IsString, IsUUID, Matches, Max, MaxLength, Min, MinLength } from 'class-validator';
 import { Dependencies } from '../clients/dependencies';
 import { decodeCursor, encodeCursor } from '../common/concurrency';
-import { ApiError } from '../common/error.filter';
+import { ApiError } from '../common/errors/api-error';
 import { type Tx, withTenant } from '../database/db';
 import { announce } from '../messaging/outbox';
-import { type AuthenticatedRequest, RequiresPermission, type Session } from '../security/session.guard';
+import { RequiresPermission } from '../common/decorators/requires-permission.decorator';
+import type { AuthenticatedRequest, Session } from '../common/interfaces/session.interface';
 
 /**
  * What is owed and what was paid (US4, FR-021, FR-023-FR-028): charges,

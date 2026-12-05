@@ -4,10 +4,11 @@ import { ArrayMaxSize, ArrayMinSize, ArrayUnique, IsArray, IsDateString, IsInt, 
 import type { Response } from 'express';
 import { Dependencies } from '../clients/dependencies';
 import { decodeCursor, encodeCursor, etag, ifMatch } from '../common/concurrency';
-import { ApiError } from '../common/error.filter';
+import { ApiError } from '../common/errors/api-error';
 import { type Tx, withTenant } from '../database/db';
 import { announce } from '../messaging/outbox';
-import { type AuthenticatedRequest, RequiresPermission, type Session } from '../security/session.guard';
+import { RequiresPermission } from '../common/decorators/requires-permission.decorator';
+import type { AuthenticatedRequest, Session } from '../common/interfaces/session.interface';
 import { type MembershipRow, type MembershipView, authorizedBranches, membershipView } from './records';
 
 /**

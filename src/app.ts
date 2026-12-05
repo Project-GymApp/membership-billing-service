@@ -6,18 +6,20 @@ import { MembershipsModule } from './memberships/memberships';
 import { PaymentMethodsModule } from './payment-methods/payment-methods';
 import { ReportingModule } from './reporting/reporting';
 import { SalesModule } from './sales/sales.module';
-import { ErrorFilter } from './common/error.filter';
-import { validationPipe } from './common/validation';
+import { ApiErrorFilter } from './common/filters/api-error.filter';
+import { validationPipe } from './common/pipes/validation.pipe';
 import type { AppConfig } from './config/app-config';
-import { CoreModule, SharedModule } from './core.module';
+import type { Listeners } from './common/interfaces/listeners.interface';
+import { CoreModule } from './core.module';
+import { SharedModule } from './shared.module';
 import { HealthModule } from './health/health.module';
 import { correlationMiddleware } from './observability/correlation';
 
 /**
- * Two listeners (research R-401), each its own Nest application over the one
+ * Two listeners, each its own Nest application over the one
  * core:
  *
- * - 8087  `/api/v1` (staff); `/internal/v1` C14-C16 (Reporting)
+ * - 8087  `/api/v1` (staff); `/internal/v1` (Reporting)
  * - 8187  health and metrics
  *
  * No operator port: nothing here is written by an operator.
@@ -29,11 +31,6 @@ export const MANAGEMENT_MODULES: Type[] = [HealthModule];
 export function createCore(env: NodeJS.ProcessEnv = process.env): Promise<INestApplicationContext> {
   // abortOnError: false, or Nest calls process.abort() instead of rejecting.
   return NestFactory.createApplicationContext(CoreModule.forRoot(env), { logger: false, abortOnError: false });
-}
-
-export interface Listeners {
-  readonly application: INestApplication;
-  readonly management: INestApplication;
 }
 
 @Module({})
@@ -51,7 +48,7 @@ export async function serve(core: INestApplicationContext, ports?: { application
     const app = await NestFactory.create(root, { logger: false, abortOnError: false });
     app.use(correlationMiddleware);
     app.useGlobalPipes(validationPipe());
-    if (problemDetails) app.useGlobalFilters(new ErrorFilter());
+    if (problemDetails) app.useGlobalFilters(new ApiErrorFilter());
     await app.listen(port);
     return app;
   };

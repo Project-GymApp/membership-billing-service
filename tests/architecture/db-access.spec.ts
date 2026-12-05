@@ -21,7 +21,7 @@ const named = (re: RegExp, set = outside) => set.filter((f) => re.test(f.text)).
 /** Files still on the pg pool; empties at T046, then this list goes. */
 const LEGACY_POOL: string[] = [
   'charges/charges.ts',
-  'health/health.controller.ts',
+  'health/database-health.indicator.ts',
   'memberships/expiry.sweeper.ts',
   'memberships/memberships.ts',
   'memberships/records.ts',

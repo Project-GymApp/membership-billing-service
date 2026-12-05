@@ -1,4 +1,4 @@
-import { ApiError } from '../common/error.filter';
+import { ApiError } from '../common/errors/api-error';
 import { outboundTraceparent } from '../observability/correlation';
 import { Logger, errorCode } from '../observability/logging';
 

@@ -57,7 +57,7 @@ describe('architecture', () => {
 
   it('uses asSystem only in the relay, the expiry sweeper and readiness', () => {
     const users = sources.filter(({ path, text }) => path !== 'database/db.ts' && /\basSystem\(/.test(text)).map((s) => s.path).sort();
-    expect(users).toEqual(['health/health.controller.ts', 'memberships/expiry.sweeper.ts', 'messaging/relay.ts']);
+    expect(users).toEqual(['health/database-health.indicator.ts', 'memberships/expiry.sweeper.ts', 'messaging/relay.ts']);
   });
 
   it('opens and closes the pool only in the database module', () => {

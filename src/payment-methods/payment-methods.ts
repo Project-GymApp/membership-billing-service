@@ -4,9 +4,10 @@ import { Transform, Type } from 'class-transformer';
 import { IsIn, IsInt, IsOptional, IsString, Max, MaxLength, Min, MinLength } from 'class-validator';
 import type { Response } from 'express';
 import { etag, ifMatch, pgCode, pgConstraint } from '../common/concurrency';
-import { ApiError } from '../common/error.filter';
+import { ApiError } from '../common/errors/api-error';
 import { type Tx, withTenant } from '../database/db';
-import { type AuthenticatedRequest, RequiresPermission, type Session } from '../security/session.guard';
+import { RequiresPermission } from '../common/decorators/requires-permission.decorator';
+import type { AuthenticatedRequest, Session } from '../common/interfaces/session.interface';
 
 /**
  * The gym's payment methods (US7, FR-030). Never deleted: deactivated, and

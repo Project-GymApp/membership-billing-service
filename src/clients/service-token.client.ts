@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { type KeyLike, SignJWT, importPKCS8 } from 'jose';
-import { ApiError } from '../common/error.filter';
+import { ApiError } from '../common/errors/api-error';
 import type { AppConfig } from '../config/app-config';
 import { Logger, errorCode } from '../observability/logging';
 import { Metrics } from '../observability/metrics';

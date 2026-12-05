@@ -1,6 +1,7 @@
 import { Body, Controller, Get, Headers, HttpCode, Param, ParseUUIDPipe, Post, Query, Req, Res } from '@nestjs/common';
 import type { Response } from 'express';
-import { type AuthenticatedRequest, RequiresPermission } from '../security/session.guard';
+import { RequiresPermission } from '../common/decorators/requires-permission.decorator';
+import type { AuthenticatedRequest } from '../common/interfaces/session.interface';
 import { BranchPlansQueryDto, EnrollDto, PayDto, QuoteDto, RenewDto } from './dto/sales.dto';
 import type { Stored } from './idempotency';
 import { requireKey } from './idempotency';
