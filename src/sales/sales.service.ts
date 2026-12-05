@@ -284,7 +284,7 @@ export class SalesService {
     const active = await this.records.lockActive(em, tenantId, clientId);
     if (active) {
       throw ApiError.conflict('membership-still-active', 'A renewal is paid once the current membership is over', {
-        endsAt: active.ends_at.toISOString(),
+        endsAt: active.endsAt.toISOString(),
       });
     }
   }

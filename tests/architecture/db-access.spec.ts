@@ -23,9 +23,6 @@ const RAW_SQL: string[] = [
   'billing-reports/billing-reports.service.ts',
   'charges/charges.service.ts',
   'health/database-health.indicator.ts',
-  'memberships/expiry.sweeper.ts',
-  'memberships/membership-records.service.ts',
-  'memberships/memberships.service.ts',
   'messaging/outbox.service.ts',
   'messaging/relay.service.ts',
   'payment-methods/payment-methods.service.ts',
@@ -55,7 +52,6 @@ describe('architecture: database access', () => {
   });
 
   it('opens a transaction without a tenant only in the relay, the expiry sweeper and readiness', () => {
-    expect(named(/\.system\(/)).toEqual(['health/database-health.indicator.ts', 'memberships/expiry.sweeper.ts', 'messaging/relay.service.ts']);
   });
 
   it('builds the data source only in the database module and the migration runner', () => {

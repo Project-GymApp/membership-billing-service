@@ -1,7 +1,10 @@
 import { Injectable } from '@nestjs/common';
+import { IsNull, Raw } from 'typeorm';
 import { TenantTransaction } from '../database/tenant-transaction.service';
 import { Logger, errorCode } from '../observability/logging';
 import { Metrics } from '../observability/metrics';
+import { ExpirySchedule } from './entities/expiry-schedule.entity';
+import { Membership } from './entities/membership.entity';
 import { MembershipRecords } from './membership-records.service';
 
 const BATCH = 200;
@@ -43,22 +46,22 @@ export class ExpirySweeper {
     let expired = 0;
     try {
       const rows = await this.transaction.system((em) =>
-        em.query<{ membership_id: string; tenant_id: string }[]>(
-          `SELECT membership_id, tenant_id FROM expiry_schedule
-            WHERE done_at IS NULL AND due_at <= now() ORDER BY due_at LIMIT $1`,
-          [BATCH],
-        ),
+        em.find(ExpirySchedule, {
+          select: { membershipId: true, tenantId: true },
+          where: { doneAt: IsNull(), dueAt: Raw((at) => `${at} <= now()`) },
+          order: { dueAt: 'ASC' },
+          take: BATCH,
+        }),
       );
       for (const due of rows) {
-        const done = await this.transaction.run(due.tenant_id, async (em) => {
-          const changed = await this.records.expireIfDue(em, due.tenant_id, due.membership_id);
+        const done = await this.transaction.run(due.tenantId, async (em) => {
+          const changed = await this.records.expireIfDue(em, due.tenantId, due.membershipId);
           // Already expired or ended elsewhere: close its row. An ACTIVE one not yet past its end stays open, for readiness to see.
           if (!changed) {
-            await em.query(
-              `UPDATE expiry_schedule SET done_at = now() WHERE membership_id = $1 AND done_at IS NULL
-                 AND EXISTS (SELECT 1 FROM memberships WHERE id = $1 AND status <> 'ACTIVE')`,
-              [due.membership_id],
-            );
+            const m = await em.findOne(Membership, { select: { status: true }, where: { id: due.membershipId } });
+            if (m && m.status !== 'ACTIVE') {
+              await em.update(ExpirySchedule, { membershipId: due.membershipId, doneAt: IsNull() }, { doneAt: () => 'now()' });
+            }
           }
           return changed;
         });
