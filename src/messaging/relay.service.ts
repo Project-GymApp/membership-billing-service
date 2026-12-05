@@ -3,6 +3,7 @@ import { TenantTransaction } from '../database/tenant-transaction.service';
 import { Logger, errorCode } from '../observability/logging';
 import { Metrics } from '../observability/metrics';
 import { BrokerService } from './broker.service';
+import { Outbox } from './entities/outbox.entity';
 
 /**
  * Drains the outbox in occurrence order, marking a row published only after the
@@ -39,20 +40,23 @@ export class RelayService {
     this.running = true;
     try {
       await this.transaction.system(async (em) => {
-        const rows = await em.query<{ id: string; event_type: string; payload: unknown }[]>(
-          `SELECT id, event_type, payload FROM outbox
-            WHERE published_at IS NULL ORDER BY occurred_at LIMIT $1 FOR UPDATE SKIP LOCKED`,
-          [BATCH],
-        );
+        const rows = await em
+          .createQueryBuilder(Outbox, 'o')
+          .where('o.publishedAt IS NULL')
+          .orderBy('o.occurredAt')
+          .limit(BATCH)
+          .setLock('pessimistic_write')
+          .setOnLocked('skip_locked')
+          .getMany();
         for (const row of rows) {
           try {
-            await this.broker.publish(row.event_type, row.payload, row.id);
+            await this.broker.publish(row.eventType, row.payload, row.id);
           } catch {
-            await em.query('UPDATE outbox SET attempts = attempts + 1 WHERE id = $1', [row.id]);
+            await em.update(Outbox, { id: row.id }, { attempts: () => 'attempts + 1' });
             return;
           }
-          await em.query('UPDATE outbox SET published_at = now() WHERE id = $1', [row.id]);
-          this.metrics.event(row.event_type);
+          await em.update(Outbox, { id: row.id }, { publishedAt: () => 'now()' });
+          this.metrics.event(row.eventType);
         }
       });
     } catch (err) {

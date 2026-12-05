@@ -22,8 +22,6 @@ const named = (re: RegExp, set = outside) => set.filter((f) => re.test(f.text)).
 const RAW_SQL: string[] = [
   'billing-reports/billing-reports.service.ts',
   'health/database-health.indicator.ts',
-  'messaging/outbox.service.ts',
-  'messaging/relay.service.ts',
   'sales/sales.service.ts',
 ];
 

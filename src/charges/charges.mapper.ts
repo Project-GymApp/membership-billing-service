@@ -2,7 +2,7 @@ import type { Charge } from './entities/charge.entity';
 import type { Payment } from './entities/payment.entity';
 
 /** Pending past its due date; derived on every read, never stored. */
-const isOverdue = (c: Charge) => c.status === 'PENDING' && c.dueAt !== null && c.dueAt.getTime() < Date.now();
+export const isOverdue = (c: Charge) => c.status === 'PENDING' && c.dueAt !== null && c.dueAt.getTime() < Date.now();
 
 export const chargeView = (c: Charge) => ({
   chargeId: c.id,
