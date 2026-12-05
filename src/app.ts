@@ -1,9 +1,9 @@
 import { type DynamicModule, type INestApplication, type INestApplicationContext, Module, type Type } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { NestFactory } from '@nestjs/core';
-import { ChargesModule } from './charges/charges';
+import { ChargesModule } from './charges/charges.module';
 import { MembershipsModule } from './memberships/memberships.module';
-import { PaymentMethodsModule } from './payment-methods/payment-methods';
+import { PaymentMethodsModule } from './payment-methods/payment-methods.module';
 import { ReportingModule } from './reporting/reporting';
 import { SalesModule } from './sales/sales.module';
 import { ApiErrorFilter } from './common/filters/api-error.filter';
