@@ -1,64 +1,17 @@
-import { Body, Controller, Get, HttpCode, Injectable, Module, Param, ParseUUIDPipe, Post, Query, Req } from '@nestjs/common';
-import { Transform, Type } from 'class-transformer';
-import { ArrayMaxSize, IsArray, IsBoolean, IsDateString, IsIn, IsInt, IsOptional, IsString, IsUUID, Matches, Max, Min } from 'class-validator';
+import { Injectable } from '@nestjs/common';
 import { decodeCursor, encodeCursor } from '../common/concurrency';
 import { ApiError } from '../common/errors/api-error';
 import { withTenant } from '../database/db';
-import { RequiresServiceScope } from '../common/decorators/requires-service-scope.decorator';
-import type { ServiceRequest } from '../common/interfaces/service-request.interface';
+import type { ClientIdsDto } from './dto/client-ids.dto';
+import type { ExpiringDto } from './dto/expiring.dto';
+import type { MovementsDto } from './dto/movements.dto';
+import type { OutstandingDto } from './dto/outstanding.dto';
+import type { PageDto } from './dto/page.dto';
+import type { PeriodDto } from './dto/period.dto';
+import type { RevenueDto } from './dto/revenue.dto';
 
 /**
- * C14-C16 for Reporting (FR-031-FR-034, contracts/reporting.md): a C21 service
- * token for audience `billing` and the gym in `X-Virtue-Tenant-Id`. Every value
- * from this service's own records. Revenue is never grouped by branch (FR-033).
- */
-const Page = (): PropertyDecorator => (t, k) => [IsOptional(), Type(() => Number), IsInt(), Min(1), Max(200)].forEach((d) => d(t, k));
-const Cursor = (): PropertyDecorator => (t, k) => [IsOptional(), IsString(), Matches(/^[A-Za-z0-9_-]{1,300}$/)].forEach((d) => d(t, k));
-
-export class PageDto {
-  @Page() limit?: number;
-  @Cursor() cursor?: string;
-}
-
-export class ExpiringDto extends PageDto {
-  @IsDateString({ strict: true }) from!: string;
-  @IsDateString({ strict: true }) to!: string;
-  @IsOptional() @IsUUID() branchId?: string;
-}
-
-export class PeriodDto extends PageDto {
-  @IsDateString({ strict: true }) from!: string;
-  @IsDateString({ strict: true }) to!: string;
-  /** The branch where the sale was made (009 Clarification Q3). */
-  @IsOptional() @IsUUID() branchId?: string;
-}
-
-export class MovementsDto {
-  @IsDateString({ strict: true }) from!: string;
-  @IsDateString({ strict: true }) to!: string;
-  @IsOptional() @IsUUID() branchId?: string;
-  @IsOptional() @IsIn(['plan']) groupBy?: 'plan';
-}
-
-export class ClientIdsDto {
-  @IsArray() @ArrayMaxSize(500) @IsUUID('all', { each: true }) clientIds!: string[];
-}
-
-export class OutstandingDto extends PageDto {
-  @IsOptional() @Transform(({ value }) => (value === 'true' ? true : value === 'false' ? false : value)) @IsBoolean() overdueOnly?: boolean;
-}
-
-export class RevenueDto {
-  @IsDateString({ strict: true }) from!: string;
-  @IsDateString({ strict: true }) to!: string;
-  @IsOptional() @IsIn(['method', 'branch', 'none']) groupBy?: 'method' | 'branch' | 'none';
-  @IsOptional() @IsUUID() branchId?: string;
-  /** Totals and groups per currency, instead of refusing two currencies (009). */
-  @IsOptional() @Transform(({ value }) => (value === 'true' ? true : value === 'false' ? false : value)) @IsBoolean() perCurrency?: boolean;
-}
-
-/**
- * The branch where a payment's sale was made (009 Clarification Q3): the
+ * The branch where a payment's sale was made: the
  * membership's selling branch, or the enrollment's branch for a fee - this
  * service's own records, so a client moving branch moves no revenue.
  */
@@ -74,9 +27,13 @@ const page = <R extends { id: string }>(rows: R[], limit: number, key: (r: R) =>
   return { items, nextCursor: rows.length > limit && last ? encodeCursor(key(last), last.id) : null };
 };
 
+/**
+ * What Reporting reads, with a service token for audience `billing` and the gym
+ * in `X-Virtue-Tenant-Id`. Every value comes from this service's own records.
+ */
 @Injectable()
-export class ReportingService {
-  /** C14. An unknown client, or another gym's, is `active: null, items: []`. */
+export class BillingReportsService {
+  /** A client's memberships, newest first. An unknown client, or another gym's, is `active: null, items: []`. */
   clientMemberships(tenantId: string, clientId: string, q: PageDto) {
     const limit = q.limit ?? 50;
     const after = decodeCursor(q.cursor);
@@ -109,7 +66,7 @@ export class ReportingService {
     });
   }
 
-  /** C15. Active memberships ending in [from, to), optionally authorizing a branch. */
+  /** Active memberships ending in [from, to), optionally authorizing a branch. */
   expiring(tenantId: string, q: ExpiringDto) {
     const limit = q.limit ?? 50;
     const after = decodeCursor(q.cursor);
@@ -127,7 +84,7 @@ export class ReportingService {
     });
   }
 
-  /** C16, payments in [from, to). */
+  /** Payments in [from, to). */
   payments(tenantId: string, q: PeriodDto) {
     const limit = q.limit ?? 50;
     const after = decodeCursor(q.cursor);
@@ -152,7 +109,7 @@ export class ReportingService {
     });
   }
 
-  /** C16, outstanding charges: only renewals are ever pending; voided never appear. */
+  /** Outstanding charges: only renewals are ever pending; voided never appear. */
   outstanding(tenantId: string, q: OutstandingDto) {
     const limit = q.limit ?? 50;
     const after = decodeCursor(q.cursor);
@@ -176,7 +133,7 @@ export class ReportingService {
   }
 
   /**
-   * C16, revenue in [from, to), by method, by branch of sale, or not at all.
+   * Revenue in [from, to), by method, by branch of sale, or not at all.
    * Two currencies are never added: refused, or - with `perCurrency` - kept apart.
    */
   revenue(tenantId: string, q: RevenueDto) {
@@ -210,7 +167,7 @@ export class ReportingService {
     });
   }
 
-  /** C24, enrollments in [from, to), optionally at a branch. */
+  /** Enrollments in [from, to), optionally at a branch. */
   enrollments(tenantId: string, q: PeriodDto) {
     const limit = q.limit ?? 50;
     const after = decodeCursor(q.cursor);
@@ -233,7 +190,7 @@ export class ReportingService {
     });
   }
 
-  /** C25, memberships started (by origin), ended and expired in [from, to), by plan; `branchId` is the selling branch. */
+  /** Memberships started (by origin), ended and expired in [from, to), by plan; `branchId` is the selling branch. */
   movements(tenantId: string, q: MovementsDto) {
     return withTenant(tenantId, async (tx) => {
       const { rows } = await tx.query<{ plan_name: string; enrollments: number; renewals: number; ended: number; expired: number }>(
@@ -254,7 +211,7 @@ export class ReportingService {
     });
   }
 
-  /** C26, the active membership of each of up to 500 clients; those without one are absent. */
+  /** The active membership of each of up to 500 clients; those without one are absent. */
   activeMemberships(tenantId: string, q: ClientIdsDto) {
     return withTenant(tenantId, async (tx) => {
       const { rows } = await tx.query<{ client_id: string; id: string; plan_name: string; ends_at: Date }>(
@@ -266,61 +223,3 @@ export class ReportingService {
     });
   }
 }
-
-/** contracts/reporting.md. */
-@Controller('internal/v1')
-export class ReportingController {
-  constructor(private readonly reporting: ReportingService) {}
-
-  @Get('clients/:clientId/memberships')
-  @RequiresServiceScope('billing:client-memberships')
-  clientMemberships(@Param('clientId', ParseUUIDPipe) clientId: string, @Query() q: PageDto, @Req() req: ServiceRequest) {
-    return this.reporting.clientMemberships(req.tenantId!, clientId, q);
-  }
-
-  @Get('memberships/expiring')
-  @RequiresServiceScope('billing:expiring-memberships')
-  expiring(@Query() q: ExpiringDto, @Req() req: ServiceRequest) {
-    return this.reporting.expiring(req.tenantId!, q);
-  }
-
-  @Get('payments')
-  @RequiresServiceScope('billing:payments')
-  payments(@Query() q: PeriodDto, @Req() req: ServiceRequest) {
-    return this.reporting.payments(req.tenantId!, q);
-  }
-
-  @Get('charges/outstanding')
-  @RequiresServiceScope('billing:payments')
-  outstanding(@Query() q: OutstandingDto, @Req() req: ServiceRequest) {
-    return this.reporting.outstanding(req.tenantId!, q);
-  }
-
-  @Get('enrollments')
-  @RequiresServiceScope('billing:enrollments')
-  enrollments(@Query() q: PeriodDto, @Req() req: ServiceRequest) {
-    return this.reporting.enrollments(req.tenantId!, q);
-  }
-
-  @Get('memberships/movements')
-  @RequiresServiceScope('billing:movements')
-  movements(@Query() q: MovementsDto, @Req() req: ServiceRequest) {
-    return this.reporting.movements(req.tenantId!, q);
-  }
-
-  @Post('clients/active-memberships')
-  @HttpCode(200)
-  @RequiresServiceScope('billing:client-memberships')
-  activeMemberships(@Body() q: ClientIdsDto, @Req() req: ServiceRequest) {
-    return this.reporting.activeMemberships(req.tenantId!, q);
-  }
-
-  @Get('revenue/summary')
-  @RequiresServiceScope('billing:payments')
-  revenue(@Query() q: RevenueDto, @Req() req: ServiceRequest) {
-    return this.reporting.revenue(req.tenantId!, q);
-  }
-}
-
-@Module({ controllers: [ReportingController], providers: [ReportingService] })
-export class ReportingModule {}

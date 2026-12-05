@@ -1,19 +1,14 @@
+import type { DurationUnit } from './interfaces/duration-unit.interface';
+import type { LocalDate } from './interfaces/local-date.interface';
+
 /**
- * When a membership ends (FR-006, research R-408): midnight, in the gym's
+ * When a membership ends: midnight, in the gym's
  * timezone, of the local start date plus the duration - an exclusive end, so
  * the day before is the last day. When that day does not exist in the target
  * month (January 31 + 1 month), the end is the first day of the following
  * month, so the last day is that month's last. Computed once at the sale and
  * stored as an instant; a later timezone change rewrites nothing.
  */
-export type DurationUnit = 'DAY' | 'WEEK' | 'MONTH' | 'YEAR';
-
-interface LocalDate {
-  readonly y: number;
-  readonly m: number; // 1-12
-  readonly d: number;
-}
-
 export function membershipEnd(start: Date, value: number, unit: DurationUnit, timeZone: string): Date {
   return midnightIn(addDuration(localDate(start, timeZone), value, unit), timeZone);
 }

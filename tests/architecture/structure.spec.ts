@@ -29,12 +29,6 @@ const PENDING: string[] = [
   'clients/http.ts',
   'database/db.ts',
   'messaging/outbox.ts',
-  'pricing/duration.ts',
-  'pricing/pricing.ts',
-  'reporting/reporting.ts',
-  'sales/dto/sales.dto.ts',
-  'sales/idempotency.ts',
-  'sales/sales.service.ts',
 ];
 
 function violations(): string[] {

@@ -11,8 +11,14 @@ import { Metrics } from '../observability/metrics';
 import { membershipEnd } from '../pricing/duration';
 import { fromCents, price, sqlMoney, toCents } from '../pricing/pricing';
 import type { Session } from '../common/interfaces/session.interface';
-import type { EnrollDto, PayDto, QuoteDto, RenewDto } from './dto/sales.dto';
-import { type IdempotentRequest, type Stored, claim, lookup, record, requestHash } from './idempotency';
+import type { EnrollDto } from './dto/enroll.dto';
+import type { PayDto } from './dto/pay.dto';
+import type { QuoteDto } from './dto/quote.dto';
+import type { RenewDto } from './dto/renew.dto';
+import { IdempotencyService, requestHash } from './idempotency.service';
+import type { IdempotentRequest } from './interfaces/idempotent-request.interface';
+import type { Figures } from './interfaces/figures.interface';
+import type { Stored } from './interfaces/stored-answer.interface';
 
 /**
  * Selling (FR-001-FR-022, research R-404-R-407, R-415). Every external fact is
@@ -24,17 +30,6 @@ import { type IdempotentRequest, type Stored, claim, lookup, record, requestHash
 interface Facts {
   readonly terms: PurchasableTerms;
   readonly config: OperatingConfiguration;
-}
-
-export interface Figures {
-  basePrice: number;
-  discountAmount: number;
-  finalPrice: number;
-  enrollmentFee: number;
-  total: number;
-  currency: string;
-  promotion: PurchasableTerms['promotion'];
-  offeredBranchIds: string[];
 }
 
 /** A renewal charge's `terms`: the sale as confirmed when it was raised (data-model.md). */
@@ -53,6 +48,7 @@ export class SalesService {
   constructor(
     private readonly deps: Dependencies,
     private readonly metrics: Metrics,
+    private readonly idempotency: IdempotencyService,
   ) {}
 
   async quote(session: Session, dto: QuoteDto): Promise<Figures> {
@@ -62,7 +58,7 @@ export class SalesService {
 
   async enroll(session: Session, dto: EnrollDto, key: string): Promise<Stored> {
     const req = this.request(session, key, 'POST /api/v1/enrollments', dto);
-    const stored = await lookup(req);
+    const stored = await this.idempotency.lookup(req);
     if (stored) return stored;
 
     const facts = await this.gather(session, dto);
@@ -119,7 +115,7 @@ export class SalesService {
   async renew(session: Session, dto: RenewDto, key: string): Promise<Stored> {
     if (!!dto.payNow === !!dto.onAccount) throw ApiError.badRequest(['payNow', 'onAccount']);
     const req = this.request(session, key, 'POST /api/v1/renewals', dto);
-    const stored = await lookup(req);
+    const stored = await this.idempotency.lookup(req);
     if (stored) return stored;
 
     const facts = await this.gather(session, dto);
@@ -178,7 +174,7 @@ export class SalesService {
   /** Pays pending renewal charges; each becomes its membership now, from the terms it holds (FR-017, Q1). */
   async pay(session: Session, dto: PayDto, key: string): Promise<Stored> {
     const req = this.request(session, key, 'POST /api/v1/payments', dto);
-    const stored = await lookup(req);
+    const stored = await this.idempotency.lookup(req);
     if (stored) return stored;
 
     // Settling is a sale: the client must still be active, and the dates use today's timezone.
@@ -258,10 +254,10 @@ export class SalesService {
   private async sale(kind: 'enrollment' | 'renewal' | 'payment', req: IdempotentRequest, work: (tx: Tx) => Promise<unknown>): Promise<Stored> {
     try {
       const result = await withTenant(req.tenantId, async (tx) => {
-        const stored = await claim(tx, req);
+        const stored = await this.idempotency.claim(tx, req);
         if (stored) return stored;
         const body = await work(tx);
-        await record(tx, req, 201, body);
+        await this.idempotency.record(tx, req, 201, body);
         return { status: 201, body };
       });
       this.metrics.sale(kind, 'ok');
