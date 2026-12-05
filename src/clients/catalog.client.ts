@@ -2,7 +2,8 @@ import { Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { ApiError } from '../common/errors/api-error';
 import type { AppConfig } from '../config/app-config';
-import { problemSlug } from './http';
+import { PurchasableTermsDto } from './dto/purchasable-terms.dto';
+import { answerAs, problemSlug } from './http';
 import type { Answer } from './interfaces/answer.interface';
 import type { PurchasableTerms } from './interfaces/purchasable-terms.interface';
 import { PeerCaller } from './peer-caller.service';
@@ -21,7 +22,7 @@ export class CatalogClient {
   async terms(tenantId: string, planId: string, branchId: string, code: string | undefined, at: Date): Promise<PurchasableTerms> {
     const qs = new URLSearchParams({ branchId, at: at.toISOString(), ...(code ? { code } : {}) });
     const a = await this.get(tenantId, `/internal/v1/plans/${encodeURIComponent(planId)}/purchasable-terms?${qs}`);
-    if (a.status === 200) return a.body as unknown as PurchasableTerms;
+    if (a.status === 200) return answerAs(PurchasableTermsDto, a.body);
     if (a.status === 404) throw ApiError.unprocessable('plan-not-found', 'The plan does not exist in this gym');
     const slug = problemSlug(a.body);
     if (a.status === 409 && slug === 'plan-archived') throw ApiError.conflict('plan-archived', 'The plan is archived');

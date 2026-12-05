@@ -1,5 +1,5 @@
-import { Transform } from 'class-transformer';
 import { IsBoolean, IsDateString, IsIn, IsOptional, IsUUID } from 'class-validator';
+import { QueryBoolean } from '../../common/validators/query-boolean';
 
 export class RevenueDto {
   @IsDateString({ strict: true }) from!: string;
@@ -7,5 +7,5 @@ export class RevenueDto {
   @IsOptional() @IsIn(['method', 'branch', 'none']) groupBy?: 'method' | 'branch' | 'none';
   @IsOptional() @IsUUID() branchId?: string;
   /** Totals and groups per currency, instead of refusing two currencies. */
-  @IsOptional() @Transform(({ value }: { value: unknown }) => (value === 'true' ? true : value === 'false' ? false : value)) @IsBoolean() perCurrency?: boolean;
+  @IsOptional() @QueryBoolean() @IsBoolean() perCurrency?: boolean;
 }

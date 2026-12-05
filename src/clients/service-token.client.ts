@@ -9,7 +9,8 @@ import { ApiError } from '../common/errors/api-error';
 import type { AppConfig } from '../config/app-config';
 import { Logger, errorCode } from '../observability/logging';
 import { Metrics } from '../observability/metrics';
-import { bodyOf } from './http';
+import { parseAs } from '../common/validation/parse-as';
+import { ServiceTokenDto } from './dto/service-token.dto';
 
 /**
  * This service's own service tokens: a `private_key_jwt`
@@ -72,11 +73,8 @@ export class ServiceTokenClient {
           signal: AbortSignal.timeout(this.config.get('DEPENDENCY_TIMEOUT_MS', { infer: true })),
         }),
       );
-      const body = bodyOf(res.data);
-      const ok = res.status >= 200 && res.status < 300;
-      if (!ok || typeof body.access_token !== 'string' || typeof body.expires_in !== 'number') {
-        throw new Error(`token endpoint answered ${res.status}`);
-      }
+      if (res.status < 200 || res.status >= 300) throw new Error(`token endpoint answered ${res.status}`);
+      const body = parseAs(ServiceTokenDto, res.data);
       this.metrics.call('auth', 'ok');
       this.cache.set(audience, { token: body.access_token, expiresAt: now + body.expires_in * 1000 });
       return body.access_token;

@@ -2,6 +2,8 @@ import { Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { ApiError } from '../common/errors/api-error';
 import type { AppConfig } from '../config/app-config';
+import { PersonSummaryDto } from './dto/person-summary.dto';
+import { answerAs } from './http';
 import { PeerCaller } from './peer-caller.service';
 import { ServiceTokenClient } from './service-token.client';
 
@@ -17,17 +19,18 @@ export class PeopleClient {
   /** The client exists in this gym and is active, else `422 client-not-active`. Returns the display name. */
   async activeClient(tenantId: string, clientId: string): Promise<{ displayName: string | null }> {
     const a = await this.summary(tenantId, 'clients', clientId);
-    if (a.status !== 200 || a.body.status !== 'ACTIVE') {
+    const client = a.status === 200 ? answerAs(PersonSummaryDto, a.body) : undefined;
+    if (client?.status !== 'ACTIVE') {
       throw ApiError.unprocessable('client-not-active', 'The client does not exist in this gym or is not active');
     }
-    return { displayName: typeof a.body.displayName === 'string' ? a.body.displayName : null };
+    return { displayName: client.displayName ?? null };
   }
 
   /** A client's or staff member's name for a receipt, or null if People cannot say. Never throws. */
   async personName(tenantId: string, kind: 'clients' | 'staff', id: string): Promise<string | null> {
     try {
       const a = await this.summary(tenantId, kind, id);
-      return a.status === 200 && typeof a.body.displayName === 'string' ? a.body.displayName : null;
+      return a.status === 200 ? (answerAs(PersonSummaryDto, a.body).displayName ?? null) : null;
     } catch {
       return null;
     }

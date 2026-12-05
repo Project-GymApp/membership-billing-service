@@ -1,11 +1,12 @@
-import { Transform, Type } from 'class-transformer';
+import { Type } from 'class-transformer';
 import { IsBoolean, IsIn, IsInt, IsOptional, IsString, IsUUID, Matches, Max, Min } from 'class-validator';
+import { QueryBoolean } from '../../common/validators/query-boolean';
 import { CURSOR } from '../../common/validators/patterns';
 
 export class ChargesQueryDto {
   @IsOptional() @IsIn(['PENDING', 'PAID', 'VOIDED']) status?: 'PENDING' | 'PAID' | 'VOIDED';
   @IsOptional()
-  @Transform(({ value }: { value: unknown }) => (value === 'true' ? true : value === 'false' ? false : value))
+  @QueryBoolean()
   @IsBoolean()
   overdueOnly?: boolean;
   @IsOptional() @IsUUID() clientId?: string;
