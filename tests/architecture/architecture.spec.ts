@@ -8,7 +8,7 @@ import { join, relative } from 'node:path';
  * while a transaction is open (001 FR-242).
  */
 const SRC = join(__dirname, '..', '..', 'src');
-const MIGRATIONS = join(__dirname, '..', '..', 'migrations');
+const MIGRATIONS = join(__dirname, '..', '..', 'src', 'database', 'migrations', 'sql');
 
 function files(dir: string, ext: RegExp): string[] {
   return readdirSync(dir).flatMap((f) => {

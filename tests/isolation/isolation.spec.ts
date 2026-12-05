@@ -9,7 +9,7 @@ import { appUrl, inTenant, ownerUrl, rawClient } from '../support/db';
 const TENANT_TABLES = [
   'charges', 'enrollments', 'idempotency_keys', 'membership_branches', 'memberships', 'payment_methods', 'payments', 'receipt_counters',
 ];
-const UNTENANTED = ['expiry_schedule', 'outbox', 'schema_migrations'];
+const UNTENANTED = ['expiry_schedule', 'migrations', 'outbox'];
 
 describe('two gyms\' money never meets (US8)', () => {
   let app: Client;

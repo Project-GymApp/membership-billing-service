@@ -1,51 +1,32 @@
-import { existsSync, readdirSync, readFileSync } from 'node:fs';
-import { join } from 'node:path';
-import { Client } from 'pg';
+import { existsSync } from 'node:fs';
+import { DataSource } from 'typeorm';
+import { dataSourceOptions } from './data-source.options';
+import { migrations } from './migrations';
 
 /**
- * Applies migrations/NNN_*.sql in order as the owner role, each file in one
- * transaction, recording versions in `schema_migrations` (research R-002).
- * Forward only. Table and policy live in the same file.
+ * Applies the TypeORM migrations in `migrations/` as the owner role, each in
+ * its own transaction, recording them in TypeORM's `migrations` table.
+ * Forward only.
  *
- * The application role's password reaches migration 001 as a session setting
- * (`virtue.app_password`), passed as a bound parameter - never spliced into SQL.
+ * The application role's password reaches migration 001 as a bound parameter
+ * of a transaction-local setting - never spliced into SQL.
  */
-const DIR = join(__dirname, '..', '..', 'migrations');
-
 export async function migrate(ownerUrl: string, appPassword: string): Promise<string[]> {
-  const client = new Client({ connectionString: ownerUrl });
-  await client.connect();
-  const applied: string[] = [];
+  const dataSource = new DataSource(
+    dataSourceOptions(ownerUrl, {
+      entities: [],
+      migrations: migrations(appPassword),
+      migrationsTableName: 'migrations',
+      migrationsTransactionMode: 'each',
+      poolSize: 1,
+    }),
+  );
+  await dataSource.initialize();
   try {
-    await client.query(`CREATE TABLE IF NOT EXISTS schema_migrations (
-      version    varchar(255) PRIMARY KEY,
-      applied_at timestamptz  NOT NULL DEFAULT now()
-    )`);
-    await client.query("SELECT set_config('virtue.app_password', $1, false)", [appPassword]);
-
-    const done = new Set(
-      (await client.query<{ version: string }>('SELECT version FROM schema_migrations')).rows.map((r) => r.version),
-    );
-    const files = readdirSync(DIR)
-      .filter((f) => /^\d{3}_.+\.sql$/.test(f))
-      .sort();
-
-    for (const file of files) {
-      if (done.has(file)) continue;
-      await client.query('BEGIN');
-      try {
-        await client.query(readFileSync(join(DIR, file), 'utf8'));
-        await client.query('INSERT INTO schema_migrations (version) VALUES ($1)', [file]);
-        await client.query('COMMIT');
-        applied.push(file);
-      } catch (err) {
-        await client.query('ROLLBACK');
-        throw new Error(`migration ${file} failed: ${(err as Error).message}`);
-      }
-    }
-    return applied;
+    const applied = await dataSource.runMigrations({ transaction: 'each' });
+    return applied.map((m) => m.name);
   } finally {
-    await client.end();
+    await dataSource.destroy();
   }
 }
 

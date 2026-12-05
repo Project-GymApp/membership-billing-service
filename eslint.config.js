@@ -2,16 +2,16 @@ const tseslint = require('typescript-eslint');
 
 /**
  * What this service must never have, enforced where it can be. The rest -
- * which db.ts exports may be used where - is tests/architecture.
+ * how the database is reached - is tests/architecture.
  */
 const FORBIDDEN_IN_SRC = [
   {
     name: 'pg',
-    message: 'Only src/database/ may reach the driver. Everything else goes through withTenant() or asSystem() (research R-203).',
+    message: 'Only src/database/ may reach the driver. Everything else goes through TenantTransaction.',
   },
-  { name: 'typeorm', message: 'No ORM (research R-202).' },
-  { name: '@prisma/client', message: 'No ORM (research R-202).' },
-  { name: 'drizzle-orm', message: 'No ORM (research R-202).' },
+  { name: '@nestjs/typeorm', message: 'Repositories come from the unit of work, never injection.' },
+  { name: '@prisma/client', message: 'One ORM: TypeORM.' },
+  { name: 'drizzle-orm', message: 'One ORM: TypeORM.' },
   { name: 'ioredis', message: 'No cache.' },
   { name: 'redis', message: 'No cache.' },
   { name: 'bullmq', message: 'No job library.' },
