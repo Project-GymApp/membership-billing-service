@@ -4,7 +4,7 @@ import { Dependencies } from './clients/dependencies';
 import { ServiceTokenClient } from './clients/service-token.client';
 import { loadConfig } from './config/app-config';
 import { DatabaseModule } from './database/database.module';
-import { ExpiryModule } from './memberships/expiry.sweeper';
+import { ExpiryModule } from './memberships/expiry.module';
 import { MessagingModule } from './messaging/messaging.module';
 import { ObservabilityModule } from './observability/observability.module';
 import { Keys } from './security/keys.service';

@@ -1,47 +1,29 @@
-import { Body, Controller, Get, Headers, HttpCode, Injectable, Module, Param, ParseUUIDPipe, Post, Put, Query, Req, Res } from '@nestjs/common';
-import { Transform, Type } from 'class-transformer';
-import { ArrayMaxSize, ArrayMinSize, ArrayUnique, IsArray, IsDateString, IsInt, IsOptional, IsString, IsUUID, Matches, Max, MaxLength, Min } from 'class-validator';
-import type { Response } from 'express';
+import { Injectable } from '@nestjs/common';
 import { Dependencies } from '../clients/dependencies';
-import { decodeCursor, encodeCursor, etag, ifMatch } from '../common/concurrency';
+import { decodeCursor, encodeCursor } from '../common/concurrency';
 import { ApiError } from '../common/errors/api-error';
+import type { Session } from '../common/interfaces/session.interface';
 import { type Tx, withTenant } from '../database/db';
 import { announce } from '../messaging/outbox';
-import { RequiresPermission } from '../common/decorators/requires-permission.decorator';
-import type { AuthenticatedRequest, Session } from '../common/interfaces/session.interface';
-import { type MembershipRow, type MembershipView, authorizedBranches, membershipView } from './records';
-
-/**
- * Memberships as staff see and manage them (US2, US5, US6; FR-008, FR-010,
- * FR-012-FR-014). Every value shown is the membership's own record; Catalog is
- * never asked (FR-005). Only an ACTIVE membership can change, and only its
- * authorized branches and whether it has ended.
- */
-const Trim = () => Transform(({ value }: { value: unknown }) => (typeof value === 'string' ? value.trim() : value));
-
-export class SetBranchesDto {
-  @IsArray() @ArrayMinSize(1) @ArrayMaxSize(100) @ArrayUnique() @IsUUID('all', { each: true }) branchIds!: string[];
-}
-
-export class EndDto {
-  @IsOptional() @Trim() @IsString() @MaxLength(500) reason?: string;
-}
-
-export class EndingQueryDto {
-  @IsDateString({ strict: true }) endingFrom!: string;
-  @IsDateString({ strict: true }) endingTo!: string;
-  @IsOptional() @IsUUID() branchId?: string;
-  @IsOptional() @Type(() => Number) @IsInt() @Min(1) @Max(200) limit?: number;
-  @IsOptional() @IsString() @Matches(/^[A-Za-z0-9_-]{1,300}$/) cursor?: string;
-}
+import type { EndMembershipDto } from './dto/end-membership.dto';
+import type { EndingQueryDto } from './dto/ending-query.dto';
+import type { SetBranchesDto } from './dto/set-branches.dto';
+import type { MembershipRow } from './interfaces/membership-row.interface';
+import type { MembershipView } from './interfaces/membership-view.interface';
+import { authorizedBranches, membershipView } from './memberships.mapper';
 
 const notActive = () => ApiError.conflict('membership-not-active', 'Only an active membership can change');
 
+/**
+ * Memberships as staff see and manage them. Every value shown is the
+ * membership's own record; Catalog is never asked. Only an ACTIVE membership
+ * can change, and only its authorized branches and whether it has ended.
+ */
 @Injectable()
 export class MembershipsService {
   constructor(private readonly deps: Dependencies) {}
 
-  /** The client's enrollment, active membership and full history, newest first (FR-013). */
+  /** The client's enrollment, active membership and full history, newest first. */
   forClient(s: Session, clientId: string) {
     return withTenant(s.tenantId, async (tx) => {
       const enrollment = await tx.query<{ id: string; branch_id: string; enrollment_fee: string; currency: string; enrolled_at: Date }>(
@@ -63,7 +45,7 @@ export class MembershipsService {
     return withTenant(s.tenantId, async (tx) => view(tx, await find(tx, id)));
   }
 
-  /** Active memberships ending in [from, to), optionally authorizing a branch (FR-014). */
+  /** Active memberships ending in [from, to), optionally authorizing a branch. */
   ending(s: Session, q: EndingQueryDto) {
     const limit = q.limit ?? 50;
     const after = decodeCursor(q.cursor);
@@ -86,13 +68,13 @@ export class MembershipsService {
     });
   }
 
-  /** FR-008: any non-empty set of the gym's branches; new ones confirmed with Organization first. */
+  /** Any non-empty set of the gym's branches; new ones confirmed with Organization first. */
   async setBranches(s: Session, id: string, version: number, dto: SetBranchesDto): Promise<MembershipView> {
     const current = await this.get(s, id);
     if (current.version !== version) throw ApiError.preconditionFailed();
     if (current.status !== 'ACTIVE') throw notActive();
     const adding = dto.branchIds.filter((b) => !current.authorizedBranchIds.includes(b));
-    // Before the transaction (001 FR-242); a branch since closed may stay or go, but not be added.
+    // Before the transaction, so no connection is held across a peer call; a branch since closed may stay or go, but not be added.
     for (const b of adding) await this.deps.activeBranch(b, s.token);
 
     return withTenant(s.tenantId, async (tx) => {
@@ -115,8 +97,8 @@ export class MembershipsService {
     });
   }
 
-  /** FR-012: ends an active membership now; price, charges and payment untouched; announced (FR-040). */
-  end(s: Session, id: string, version: number, dto: EndDto): Promise<MembershipView> {
+  /** Ends an active membership now; price, charges and payment untouched; announced. */
+  end(s: Session, id: string, version: number, dto: EndMembershipDto): Promise<MembershipView> {
     return withTenant(s.tenantId, async (tx) => {
       const row = await find(tx, id, true);
       if (row.version !== version) throw ApiError.preconditionFailed();
@@ -138,7 +120,7 @@ export class MembershipsService {
   }
 }
 
-/** ACTIVE and not yet past its end: the sweeper may not have reached it (research R-409). */
+/** ACTIVE and not yet past its end: the sweeper may not have reached it. */
 const isActiveNow = (m: MembershipView) => m.status === 'ACTIVE' && Date.parse(m.endsAt) > Date.now();
 
 async function find(tx: Tx, id: string, lock = false): Promise<MembershipRow> {
@@ -150,60 +132,3 @@ async function find(tx: Tx, id: string, lock = false): Promise<MembershipRow> {
 async function view(tx: Tx, row: MembershipRow): Promise<MembershipView> {
   return membershipView(row, (await authorizedBranches(tx, [row.id])).get(row.id)!);
 }
-
-/** contracts/staff-api.md - memberships. */
-@Controller('api/v1')
-export class MembershipsController {
-  constructor(private readonly memberships: MembershipsService) {}
-
-  @Get('clients/:clientId/memberships')
-  @RequiresPermission('memberships.read')
-  forClient(@Param('clientId', ParseUUIDPipe) clientId: string, @Req() req: AuthenticatedRequest) {
-    return this.memberships.forClient(req.auth, clientId);
-  }
-
-  @Get('memberships')
-  @RequiresPermission('memberships.read')
-  ending(@Query() q: EndingQueryDto, @Req() req: AuthenticatedRequest) {
-    return this.memberships.ending(req.auth, q);
-  }
-
-  @Get('memberships/:id')
-  @RequiresPermission('memberships.read')
-  async get(@Param('id', ParseUUIDPipe) id: string, @Req() req: AuthenticatedRequest, @Res({ passthrough: true }) res: Response) {
-    return tagged(res, await this.memberships.get(req.auth, id));
-  }
-
-  @Put('memberships/:id/branches')
-  @RequiresPermission('memberships.write')
-  async setBranches(
-    @Param('id', ParseUUIDPipe) id: string,
-    @Body() dto: SetBranchesDto,
-    @Headers('if-match') match: string | undefined,
-    @Req() req: AuthenticatedRequest,
-    @Res({ passthrough: true }) res: Response,
-  ) {
-    return tagged(res, await this.memberships.setBranches(req.auth, id, ifMatch(match), dto));
-  }
-
-  @Post('memberships/:id/end')
-  @HttpCode(200)
-  @RequiresPermission('memberships.write')
-  async end(
-    @Param('id', ParseUUIDPipe) id: string,
-    @Body() dto: EndDto,
-    @Headers('if-match') match: string | undefined,
-    @Req() req: AuthenticatedRequest,
-    @Res({ passthrough: true }) res: Response,
-  ) {
-    return tagged(res, await this.memberships.end(req.auth, id, ifMatch(match), dto));
-  }
-}
-
-function tagged(res: Response, v: MembershipView): MembershipView {
-  res.setHeader('ETag', etag(v.version));
-  return v;
-}
-
-@Module({ controllers: [MembershipsController], providers: [MembershipsService] })
-export class MembershipsModule {}

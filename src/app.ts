@@ -2,7 +2,7 @@ import { type DynamicModule, type INestApplication, type INestApplicationContext
 import { ConfigService } from '@nestjs/config';
 import { NestFactory } from '@nestjs/core';
 import { ChargesModule } from './charges/charges';
-import { MembershipsModule } from './memberships/memberships';
+import { MembershipsModule } from './memberships/memberships.module';
 import { PaymentMethodsModule } from './payment-methods/payment-methods';
 import { ReportingModule } from './reporting/reporting';
 import { SalesModule } from './sales/sales.module';

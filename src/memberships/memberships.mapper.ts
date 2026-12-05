@@ -1,34 +1,15 @@
 import { randomUUID } from 'node:crypto';
 import type { Tx } from '../database/db';
-import type { PurchasableTerms } from '../clients/dependencies';
 import { announce } from '../messaging/outbox';
 import { sqlMoney } from '../pricing/pricing';
+import type { MembershipRow } from './interfaces/membership-row.interface';
+import type { MembershipView } from './interfaces/membership-view.interface';
+import type { NewMembership } from './interfaces/new-membership.interface';
 
-/**
+/*
  * Writing and reading memberships inside a caller's transaction. Shared by
- * enrollment, renewal, settlement, the expiry sweeper and the staff reads.
+ * enrollment, renewal, the expiry sweeper and the staff reads.
  */
-
-/** What a sale fixed, copied into the membership and never refreshed (FR-005). */
-export interface SoldTerms {
-  readonly terms: PurchasableTerms;
-  readonly branchId: string;
-  readonly discountCents: number;
-  readonly finalCents: number;
-  readonly currency: string;
-}
-
-export interface NewMembership {
-  readonly tenantId: string;
-  readonly clientId: string;
-  readonly origin: 'ENROLLMENT' | 'RENEWAL';
-  readonly enrollmentId: string | null;
-  readonly previousMembershipId: string | null;
-  readonly staffId: string;
-  readonly sold: SoldTerms;
-  readonly startsAt: Date;
-  readonly endsAt: Date;
-}
 
 export async function insertMembership(tx: Tx, m: NewMembership): Promise<string> {
   const id = randomUUID();
@@ -45,7 +26,7 @@ export async function insertMembership(tx: Tx, m: NewMembership): Promise<string
       p?.promotionId ?? null, p?.name ?? null, p?.code ?? null, p?.discountType ?? null, p?.discountValue ?? null,
       sqlMoney(m.sold.discountCents), sqlMoney(m.sold.finalCents), m.sold.currency, m.startsAt, m.endsAt],
   );
-  // Authorized branches start as those the plan was offered at (FR-008).
+  // Authorized branches start as those the plan was offered at.
   for (const branchId of new Set(t.offeredBranchIds)) {
     await tx.query('INSERT INTO membership_branches (tenant_id, membership_id, branch_id) VALUES ($1, $2, $3)', [m.tenantId, id, branchId]);
   }
@@ -53,43 +34,10 @@ export async function insertMembership(tx: Tx, m: NewMembership): Promise<string
   return id;
 }
 
-export interface MembershipRow {
-  id: string;
-  client_id: string;
-  origin: 'ENROLLMENT' | 'RENEWAL';
-  enrollment_id: string | null;
-  previous_membership_id: string | null;
-  sold_at_branch_id: string;
-  created_by_staff_id: string;
-  plan_id: string;
-  plan_name: string;
-  plan_description: string | null;
-  duration_value: number;
-  duration_unit: string;
-  base_price: string;
-  promotion_id: string | null;
-  promotion_name: string | null;
-  promotion_code: string | null;
-  discount_type: string | null;
-  discount_value: string | null;
-  discount_amount: string;
-  final_price: string;
-  currency: string;
-  starts_at: Date;
-  ends_at: Date;
-  status: 'ACTIVE' | 'EXPIRED' | 'ENDED';
-  ended_at: Date | null;
-  ended_by_staff_id: string | null;
-  end_reason: string | null;
-  version: number;
-  created_at: Date;
-}
-
 /**
- * Expires `m` if it is still ACTIVE and its end has passed (FR-011, research
- * R-407, R-409): status, schedule row and a SYSTEM announcement in the
- * caller's transaction. True when it expired it; a second caller finds it no
- * longer ACTIVE and does nothing.
+ * Expires the membership if it is still ACTIVE and its end has passed: status,
+ * schedule row and a SYSTEM announcement in the caller's transaction. True when
+ * it expired it; a second caller finds it no longer ACTIVE and does nothing.
  */
 export async function expireIfDue(tx: Tx, tenantId: string, membershipId: string, now = new Date()): Promise<boolean> {
   const { rows } = await tx.query<{ client_id: string; ends_at: Date }>(
@@ -111,7 +59,7 @@ export async function expireIfDue(tx: Tx, tenantId: string, membershipId: string
 
 /**
  * The client's active membership, locked; one already past its end is expired
- * here first (research R-407), so it does not block a sale for up to a sweep.
+ * here first, so it does not block a sale for up to a sweep.
  */
 export async function lockActive(tx: Tx, tenantId: string, clientId: string): Promise<MembershipRow | undefined> {
   const { rows } = await tx.query<MembershipRow>(
@@ -143,7 +91,7 @@ export async function authorizedBranches(tx: Tx, membershipIds: string[]): Promi
   return out;
 }
 
-export function membershipView(r: MembershipRow, branchIds: string[]) {
+export function membershipView(r: MembershipRow, branchIds: string[]): MembershipView {
   return {
     membershipId: r.id,
     clientId: r.client_id,
@@ -174,5 +122,3 @@ export function membershipView(r: MembershipRow, branchIds: string[]) {
     version: r.version,
   };
 }
-
-export type MembershipView = ReturnType<typeof membershipView>;

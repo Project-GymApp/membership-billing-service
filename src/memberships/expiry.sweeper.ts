@@ -1,22 +1,19 @@
-import { Injectable, Module, type OnApplicationBootstrap, type OnModuleDestroy } from '@nestjs/common';
-import { ConfigService } from '@nestjs/config';
-import type { AppConfig } from '../config/app-config';
+import { Injectable } from '@nestjs/common';
 import { asSystem, withTenant } from '../database/db';
 import { Logger, errorCode } from '../observability/logging';
 import { Metrics } from '../observability/metrics';
-import { ObservabilityModule } from '../observability/observability.module';
-import { expireIfDue } from './records';
+import { expireIfDue } from './memberships.mapper';
+
+const BATCH = 200;
 
 /**
- * Expires memberships with no one doing anything (FR-011, research R-409).
+ * Expires memberships with no one doing anything.
  * Due rows are found across gyms in the untenanted schedule; each is then
  * expired inside its own gym's scope by `expireIfDue`, which changes only a
  * membership still ACTIVE - so a sweep after downtime, two instances, or an
- * inline expiry at a sale (research R-407) never expire one twice. Ended
+ * inline expiry at a sale never expire one twice. Ended
  * memberships closed their row and are never touched.
  */
-const BATCH = 200;
-
 @Injectable()
 export class ExpirySweeper {
   private timer?: NodeJS.Timeout;
@@ -72,22 +69,5 @@ export class ExpirySweeper {
       this.running = false;
     }
     return expired;
-  }
-}
-
-/** The sweeper, once per process, in the core; stopped before the pool closes. */
-@Module({ imports: [ObservabilityModule], providers: [ExpirySweeper], exports: [ExpirySweeper] })
-export class ExpiryModule implements OnApplicationBootstrap, OnModuleDestroy {
-  constructor(
-    private readonly sweeper: ExpirySweeper,
-    private readonly config: ConfigService<AppConfig, true>,
-  ) {}
-
-  onApplicationBootstrap(): void {
-    this.sweeper.start(this.config.get('EXPIRY_INTERVAL_MS', { infer: true }));
-  }
-
-  onModuleDestroy(): void {
-    this.sweeper.stop();
   }
 }
