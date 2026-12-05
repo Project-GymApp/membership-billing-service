@@ -1,8 +1,9 @@
 import { createHash } from 'node:crypto';
-import type { EntityManager } from 'typeorm';
 import { Injectable } from '@nestjs/common';
+import type { EntityManager } from 'typeorm';
 import { ApiError } from '../common/errors/api-error';
 import { TenantTransaction } from '../database/tenant-transaction.service';
+import { IdempotencyKey } from './entities/idempotency-key.entity';
 import type { IdempotentRequest } from './interfaces/idempotent-request.interface';
 import type { Stored } from './interfaces/stored-answer.interface';
 
@@ -44,34 +45,32 @@ export class IdempotencyService {
 
   /** First in the transaction. Undefined: this request owns the key and proceeds. */
   async claim(em: EntityManager, req: IdempotentRequest): Promise<Stored | undefined> {
-    const inserted = await em.query<unknown[]>(
-      `INSERT INTO idempotency_keys (tenant_id, key, request_hash) VALUES ($1, $2, $3) ON CONFLICT DO NOTHING RETURNING 1`,
-      [req.tenantId, req.key, req.hash],
-    );
-    if (inserted.length === 1) return undefined;
+    const { raw } = await em
+      .createQueryBuilder()
+      .insert()
+      .into(IdempotencyKey)
+      .values({ tenantId: req.tenantId, key: req.key, requestHash: req.hash })
+      .orIgnore()
+      .returning('key')
+      .execute();
+    if ((raw as unknown[]).length === 1) return undefined;
     const stored = await this.read(em, req);
     if (!stored) throw ApiError.conflict('idempotency-key-reused', 'This Idempotency-Key is in use');
     return stored;
   }
 
   async record(em: EntityManager, req: IdempotentRequest, status: number, body: unknown): Promise<void> {
-    await em.query('UPDATE idempotency_keys SET response_status = $3, response_body = $4 WHERE tenant_id = $1 AND key = $2', [
-      req.tenantId,
-      req.key,
-      status,
-      JSON.stringify(body),
-    ]);
+    await em.update(IdempotencyKey, { tenantId: req.tenantId, key: req.key }, { responseStatus: status, responseBody: body as object });
   }
 
   private async read(em: EntityManager, req: IdempotentRequest): Promise<Stored | undefined> {
-    const rows = await em.query<{ request_hash: string; response_status: number | null; response_body: unknown }[]>(
-      'SELECT request_hash, response_status, response_body FROM idempotency_keys WHERE tenant_id = $1 AND key = $2',
-      [req.tenantId, req.key],
-    );
-    const row = rows[0];
+    const row = await em.findOne(IdempotencyKey, {
+      select: { requestHash: true, responseStatus: true, responseBody: true },
+      where: { tenantId: req.tenantId, key: req.key },
+    });
     if (!row) return undefined;
-    if (row.request_hash !== req.hash) throw ApiError.conflict('idempotency-key-reused', 'This Idempotency-Key was used for another request');
-    if (row.response_status === null) return undefined;
-    return { status: row.response_status, body: row.response_body };
+    if (row.requestHash !== req.hash) throw ApiError.conflict('idempotency-key-reused', 'This Idempotency-Key was used for another request');
+    if (row.responseStatus === null) return undefined;
+    return { status: row.responseStatus, body: row.responseBody };
   }
 }

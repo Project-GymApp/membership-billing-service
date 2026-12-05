@@ -29,7 +29,6 @@ const RAW_SQL: string[] = [
   'messaging/outbox.service.ts',
   'messaging/relay.service.ts',
   'payment-methods/payment-methods.service.ts',
-  'sales/idempotency.service.ts',
   'sales/sales.service.ts',
 ];
 
