@@ -3,7 +3,6 @@ import { asOwner } from '../support/db';
 import { Gym } from '../support/gym';
 import { RunningService } from '../support/service';
 
-/** US1 AS-5, AS-6; FR-003, FR-004; SC-004, SC-005. */
 describe('enrollment under concurrency and retries', () => {
   let service: RunningService;
   beforeAll(async () => (service = await RunningService.start()));

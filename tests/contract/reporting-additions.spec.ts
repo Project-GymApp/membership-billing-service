@@ -3,10 +3,9 @@ import { Gym } from '../support/gym';
 import { RunningService } from '../support/service';
 
 /**
- * 009's additions (specs/009-reporting-service/contracts/sources.md): payments
- * carry the branch of sale, the staff member and the receipt; revenue groups by
- * branch of sale and per currency; C24 enrollments, C25 movements, C26 active
- * memberships for a set of clients.
+ * What Reporting added: payments carry the branch of sale, the staff member and
+ * the receipt; revenue groups by branch of sale and per currency; enrollments,
+ * movements, and the active memberships of a set of clients.
  */
 const ALL = 'from=2000-01-01T00:00:00Z&to=2100-01-01T00:00:00Z';
 

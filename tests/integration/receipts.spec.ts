@@ -1,7 +1,7 @@
 import { Gym } from '../support/gym';
 import { RunningService } from '../support/service';
 
-/** US4 AS-3, FR-027, research R-411: every payment has a receipt, the same every time. */
+/** Every payment has a receipt, the same every time. */
 describe('receipts', () => {
   let service: RunningService;
   beforeAll(async () => (service = await RunningService.start()));

@@ -3,7 +3,7 @@ import { Gym } from '../support/gym';
 import { RunningService } from '../support/service';
 
 /**
- * US1 AS-3, SC-002, SC-003: a failure at any write inside the enrollment's
+ * A failure at any write inside the enrollment's
  * transaction leaves nothing - no row in any table, no announcement. The
  * failure is injected by a trigger that refuses this gym's row in one table.
  */

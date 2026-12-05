@@ -3,7 +3,6 @@ import { asOwner, outbox } from '../support/db';
 import { Gym } from '../support/gym';
 import { RunningService } from '../support/service';
 
-/** US3, FR-015-FR-020, Clarification Q1. */
 describe('renewals', () => {
   let service: RunningService;
   beforeAll(async () => (service = await RunningService.start()));

@@ -2,7 +2,7 @@ import { asOwner, outbox } from '../support/db';
 import { Gym } from '../support/gym';
 import { RunningService } from '../support/service';
 
-/** Clarification Q2, FR-021: staff void a pending renewal, with a reason. */
+/** Staff void a pending renewal, with a reason. */
 describe('voiding a pending renewal', () => {
   let service: RunningService;
   beforeAll(async () => (service = await RunningService.start()));

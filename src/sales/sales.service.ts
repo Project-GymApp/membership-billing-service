@@ -8,11 +8,6 @@ import { Membership } from '../memberships/entities/membership.entity';
 import { PaymentMethod } from '../payment-methods/entities/payment-method.entity';
 import { pgCode, pgConstraint } from '../common/concurrency';
 import { ApiError } from '../common/errors/api-error';
-import { CatalogClient } from '../clients/catalog.client';
-import type { OperatingConfiguration } from '../clients/interfaces/operating-configuration.interface';
-import type { PurchasableTerms } from '../clients/interfaces/purchasable-terms.interface';
-import { OrganizationClient } from '../clients/organization.client';
-import { PeopleClient } from '../clients/people.client';
 import { TenantTransaction } from '../database/tenant-transaction.service';
 import type { SoldTerms } from '../memberships/interfaces/new-membership.interface';
 import { MembershipRecords } from '../memberships/membership-records.service';
@@ -28,12 +23,9 @@ import type { RenewDto } from './dto/renew.dto';
 import { IdempotencyService, requestHash } from './idempotency.service';
 import type { IdempotentRequest } from './interfaces/idempotent-request.interface';
 import type { Figures } from './interfaces/figures.interface';
+import type { Facts } from './interfaces/sale-facts.interface';
+import { SaleFacts } from './sale-facts.service';
 import type { Stored } from './interfaces/stored-answer.interface';
-
-interface Facts {
-  readonly terms: PurchasableTerms;
-  readonly config: OperatingConfiguration;
-}
 
 /** A renewal charge's `terms`: the sale as confirmed when it was raised. */
 interface HeldTerms extends SoldTerms {
@@ -55,9 +47,7 @@ const UNIQUE: Record<string, () => ApiError> = {
 @Injectable()
 export class SalesService {
   constructor(
-    private readonly people: PeopleClient,
-    private readonly organization: OrganizationClient,
-    private readonly catalog: CatalogClient,
+    private readonly facts: SaleFacts,
     private readonly metrics: Metrics,
     private readonly idempotency: IdempotencyService,
     private readonly records: MembershipRecords,
@@ -66,7 +56,7 @@ export class SalesService {
   ) {}
 
   async quote(session: Session, dto: QuoteDto): Promise<Figures> {
-    const facts = await this.gather(session, dto);
+    const facts = await this.facts.forSale(session, dto);
     return figures(dto.kind, facts);
   }
 
@@ -75,7 +65,7 @@ export class SalesService {
     const stored = await this.idempotency.lookup(req);
     if (stored) return stored;
 
-    const facts = await this.gather(session, dto);
+    const facts = await this.facts.forSale(session, dto);
     const fig = figures('ENROLLMENT', facts);
     assertConfirmed(dto.amount, fig);
     const now = new Date();
@@ -129,7 +119,7 @@ export class SalesService {
     const stored = await this.idempotency.lookup(req);
     if (stored) return stored;
 
-    const facts = await this.gather(session, dto);
+    const facts = await this.facts.forSale(session, dto);
     const fig = figures('RENEWAL', facts);
     if (dto.payNow) assertConfirmed(dto.payNow.amount, fig);
     const now = new Date();
@@ -186,11 +176,7 @@ export class SalesService {
     const stored = await this.idempotency.lookup(req);
     if (stored) return stored;
 
-    // Settling is a sale: the client must still be active, and the dates use today's timezone.
-    const [, config] = await settledInOrder([
-      this.people.activeClient(session.tenantId, dto.clientId),
-      this.organization.configuration(session.token),
-    ] as const);
+    const config = await this.facts.forPayment(session, dto.clientId);
     const now = new Date();
     const tenantId = session.tenantId;
 
@@ -236,22 +222,6 @@ export class SalesService {
       await this.announcePayment(em, session, payment, dto.clientId);
       return { paymentId: payment.paymentId, receiptNumber: payment.receiptNumber, membershipIds };
     });
-  }
-
-  /** A branch's offer, for the sale form. */
-  branchPlans(session: Session, branchId: string, limit?: number, cursor?: string): Promise<Record<string, unknown>> {
-    const qs = new URLSearchParams({ ...(limit ? { limit: String(limit) } : {}), ...(cursor ? { cursor } : {}) }).toString();
-    return this.catalog.branchPlans(session.tenantId, branchId, qs ? `?${qs}` : '');
-  }
-
-  private async gather(session: Session, dto: { clientId: string; branchId: string; planId: string; code?: string }): Promise<Facts> {
-    const [, , config, terms] = await settledInOrder([
-      this.people.activeClient(session.tenantId, dto.clientId),
-      this.organization.activeBranch(dto.branchId, session.token),
-      this.organization.configuration(session.token),
-      this.catalog.terms(session.tenantId, dto.planId, dto.branchId, dto.code, new Date()),
-    ] as const);
-    return { terms, config };
   }
 
   private request(session: Session, key: string, route: string, body: unknown): IdempotentRequest {
@@ -303,19 +273,6 @@ export class SalesService {
     return this.outbox.announce(em, { tenantId: s.tenantId, eventType: 'billing.payment.registered', actorStaffId: s.staffId,
       payload: { paymentId: p.paymentId, clientId, amount: fromCents(p.amountCents), paymentMethodName: p.methodName, receiptNumber: p.receiptNumber } });
   }
-}
-
-/**
- * Waits for every check, then reports the first failure in the order given -
- * client, branch, configuration, plan - so the same sale is refused for the same
- * reason every time, whichever dependency answered first: a closed branch that
- * also does not offer the plan is refused as closed, never as either at random.
- */
-async function settledInOrder<T extends readonly Promise<unknown>[]>(calls: T): Promise<{ -readonly [K in keyof T]: Awaited<T[K]> }> {
-  const settled = await Promise.allSettled(calls);
-  const failed = settled.find((r): r is PromiseRejectedResult => r.status === 'rejected');
-  if (failed) throw failed.reason;
-  return settled.map((r) => (r as PromiseFulfilledResult<unknown>).value) as { -readonly [K in keyof T]: Awaited<T[K]> };
 }
 
 function figures(kind: 'ENROLLMENT' | 'RENEWAL', { terms, config }: Facts): Figures {

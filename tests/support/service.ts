@@ -8,7 +8,7 @@ import { TestIssuer } from './tokens';
 /**
  * One running instance with its own Auth stand-in (key set, token endpoint and
  * this service's key pair) and stand-ins for People, Organization and Catalog,
- * plus helpers to call it as a staff member or as a C21 caller.
+ * plus helpers to call it as a staff member or with a service token.
  */
 export class RunningService {
   private constructor(

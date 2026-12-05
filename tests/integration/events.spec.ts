@@ -4,7 +4,7 @@ import { EventListener } from '../support/listener';
 import { RunningService } from '../support/service';
 import { waitFor } from '../support/wait';
 
-/** US9, FR-039-FR-041, contracts/events.md: exactly the listed events, with their payloads and actors. */
+/** Exactly the listed events, with their payloads and actors. */
 describe('events', () => {
   let service: RunningService;
   let listener: EventListener;

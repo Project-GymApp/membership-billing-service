@@ -6,14 +6,14 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { SignJWT, exportJWK, exportPKCS8, generateKeyPair, jwtVerify, type KeyLike } from 'jose';
 
-/** The five codes this service checks (research R-412). */
+/** The five codes this service checks. */
 export const ALL_PERMS = ['memberships.read', 'memberships.write', 'sales.write', 'payments.read', 'payment_methods.write'];
 
 /**
- * A stand-in for Auth: its C13 key set, the two kinds of token it issues -
- * service tokens (001 C21) and staff sessions - and its token endpoint, which
+ * A stand-in for Auth: its key set, the two kinds of token it issues -
+ * service tokens and staff sessions - and its token endpoint, which
  * verifies this service's `private_key_jwt` assertion against the key pair
- * written to `keyFile` (research R-405). `tokenEndpointDown` makes the endpoint
+ * written to `keyFile`. `tokenEndpointDown` makes the endpoint
  * answer 503; `issued` counts tokens handed out, per audience.
  */
 export class TestIssuer {
@@ -71,7 +71,7 @@ export class TestIssuer {
     res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ access_token: token, token_type: 'Bearer', expires_in: 300, scope }));
   }
 
-  /** A service token as C21 defines it; every field overridable to build a wrong one. Defaults: Reporting calling this service. */
+  /** A service token as Auth issues it; every field overridable to build a wrong one. Defaults: Reporting calling this service. */
   service(opts: { aud?: string; scope?: string; expiresIn?: number; typ?: string; tokenUse?: string; sub?: string } = {}): Promise<string> {
     const now = Math.floor(Date.now() / 1000);
     const exp = now + (opts.expiresIn ?? 300);

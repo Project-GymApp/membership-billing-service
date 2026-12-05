@@ -1,7 +1,7 @@
 import { Gym } from '../support/gym';
 import { RunningService } from '../support/service';
 
-/** FR-031-FR-034, contracts/reporting.md: C14-C16 as Reporting will call them. */
+/** The internal routes as Reporting calls them. */
 const ALL = 'from=2000-01-01T00:00:00Z&to=2100-01-01T00:00:00Z';
 
 describe('C14-C16', () => {
@@ -87,7 +87,7 @@ describe('C14-C16', () => {
     const byMethod = (await gym.internal(`/internal/v1/revenue/summary?${ALL}&groupBy=method`)).body;
     expect(byMethod).toEqual({ currency: 'COP', total: 340000, groups: [{ key: 'Efectivo', total: 170000 }, { key: 'Nequi', total: 170000 }] });
     expect((await gym.internal(`/internal/v1/revenue/summary?${ALL}`)).body).toEqual({ currency: 'COP', total: 340000, groups: [] });
-    expect((await gym.internal(`/internal/v1/revenue/summary?${ALL}&groupBy=branch`)).status).toBe(200); // 009 Q3
+    expect((await gym.internal(`/internal/v1/revenue/summary?${ALL}&groupBy=branch`)).status).toBe(200);
     expect((await gym.internal(`/internal/v1/revenue/summary?${ALL}&groupBy=plan`)).status).toBe(400);
   });
 

@@ -2,7 +2,7 @@ import { Gym } from '../support/gym';
 import { RunningService } from '../support/service';
 
 /**
- * SC-001: an enrollment is confirmed within 3 seconds of submission. The four
+ * An enrollment is confirmed within 3 seconds of submission. The four
  * outbound reads run in parallel, so 300 ms per dependency costs ~300 ms, not
  * 1.2 s.
  */

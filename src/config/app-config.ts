@@ -24,12 +24,12 @@ export class AppConfig {
   // --- Staff sessions and service tokens, verified against Auth's key set.
   @IsUrl() AUTH_JWKS_URL!: string;
 
-  // --- This service's own service tokens (001 C21, research R-405).
+  // --- This service's own service tokens.
   @IsUrl() AUTH_TOKEN_URL!: string;
   @IsString() @MinLength(1) BILLING_SERVICE_KEY_FILE!: string;
   @IsString() @MinLength(1) BILLING_SERVICE_KEY_ID!: string;
 
-  // --- What a sale is checked against (contracts/calls.md).
+  // --- What a sale is checked against.
   @IsUrl() PEOPLE_BASE_URL!: string;
   @IsUrl() ORGANIZATION_BASE_URL!: string;
   @IsUrl() CATALOG_BASE_URL!: string;

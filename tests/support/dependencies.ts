@@ -4,12 +4,13 @@ import { randomUUID } from 'node:crypto';
 import { decodeJwt } from 'jose';
 
 /**
- * Stand-ins for the contracts this service calls (contracts/calls.md), on one
+ * Stand-ins for the services this one calls, on one
  * local port under three prefixes - `/people`, `/organization`, `/catalog` -
- * each answering like the real one: People's C2 and Catalog's C8/C9 only with a
+ * each answering like the real one: People and Catalog only with a
  * service token for their audience and the gym in `X-Virtue-Tenant-Id`;
- * Organization's C5/C6 only with a forwarded staff session, taking the gym
- * from it; C18 with a service token. Another gym's record is a 404.
+ * Organization's branches and configuration only with a forwarded staff
+ * session, taking the gym from it; the gym's identity with a service token.
+ * Another gym's record is a 404.
  *
  * A test sets the world (`client()`, `branch()`, `plan()`...) and failures
  * (`down`, `delayMs`), and reads what was asked (`seen`).

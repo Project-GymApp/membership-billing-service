@@ -3,7 +3,6 @@ import { asOwner, outbox } from '../support/db';
 import { Gym } from '../support/gym';
 import { RunningService } from '../support/service';
 
-/** US3 AS-3, AS-4; FR-017, FR-025, FR-026; SC-004. */
 describe('paying a pending renewal', () => {
   let service: RunningService;
   beforeAll(async () => (service = await RunningService.start()));
@@ -37,7 +36,7 @@ describe('paying a pending renewal', () => {
     expect(charge).toEqual({ status: 'PAID', payment_id: res.body.paymentId, membership_id: m.membershipId });
     const [payment] = await asOwner<{ reference: string; received_by_staff_id: string }>('SELECT reference, received_by_staff_id FROM payments WHERE id = $1', [res.body.paymentId]);
     expect(payment).toEqual({ reference: 'TRX-9', received_by_staff_id: gym.staffId });
-    // Written in one transaction, often in one millisecond: their order is not a contract (001 events.md, Ordering).
+    // Written in one transaction, often in one millisecond: their order is not a contract.
     expect((await outbox(gym.tenantId)).slice(-3).map((e) => e.eventType).sort()).toEqual([
       'billing.charge.settled', 'billing.membership.renewed', 'billing.payment.registered',
     ]);

@@ -5,7 +5,7 @@ import type { AppConfig } from '../config/app-config';
 import { BranchDto } from './dto/branch.dto';
 import { OperatingConfigurationDto } from './dto/operating-configuration.dto';
 import { TenantIdentityDto } from './dto/tenant-identity.dto';
-import { answerAs } from './http';
+import { readAs } from './http';
 import type { OperatingConfiguration } from './interfaces/operating-configuration.interface';
 import { PeerCaller } from './peer-caller.service';
 import { ServiceTokenClient } from './service-token.client';
@@ -28,16 +28,16 @@ export class OrganizationClient {
     const a = await this.caller.get('organization', `${this.base()}/internal/v1/branches/${encodeURIComponent(branchId)}`, {
       authorization: `Bearer ${sessionToken}`,
     });
-    if (a.status !== 200 || answerAs(BranchDto, a.body).status !== 'ACTIVE') {
+    if (a.status !== 200 || readAs(BranchDto, a.body)?.status !== 'ACTIVE') {
       throw ApiError.unprocessable('branch-not-active', 'The branch does not exist in this gym or is not active');
     }
   }
 
   async configuration(sessionToken: string): Promise<OperatingConfiguration> {
     const a = await this.caller.get('organization', `${this.base()}/internal/v1/configuration`, { authorization: `Bearer ${sessionToken}` });
-    if (a.status !== 200) throw ApiError.dependencyUnavailable();
-    const { currency, timezone, enrollmentFee } = answerAs(OperatingConfigurationDto, a.body);
-    return { currency, timezone, enrollmentFee };
+    const config = a.status === 200 ? readAs(OperatingConfigurationDto, a.body) : undefined;
+    if (!config) throw ApiError.dependencyUnavailable();
+    return { currency: config.currency, timezone: config.timezone, enrollmentFee: config.enrollmentFee };
   }
 
   /** The gym's display name for a receipt, or null. Never throws. */
@@ -46,7 +46,7 @@ export class OrganizationClient {
       const a = await this.caller.get('organization', `${this.base()}/internal/v1/tenants/${encodeURIComponent(tenantId)}/identity`, {
         authorization: `Bearer ${await this.tokens.token('organization')}`,
       });
-      return a.status === 200 ? answerAs(TenantIdentityDto, a.body).name : null;
+      return a.status === 200 ? (readAs(TenantIdentityDto, a.body)?.name ?? null) : null;
     } catch {
       return null;
     }

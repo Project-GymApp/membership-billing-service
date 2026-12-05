@@ -3,8 +3,7 @@ import { Gym } from '../support/gym';
 import { RunningService } from '../support/service';
 
 /**
- * contracts/calls.md, research R-404, R-405: what this service sends to People
- * (003 C2), Organization (002 C5, C6, C18) and Catalog (007 C8, C9) - path,
+ * What this service sends to People, Organization and Catalog - path,
  * credential, gym - and how it obtains its own service tokens.
  */
 describe('outbound calls', () => {

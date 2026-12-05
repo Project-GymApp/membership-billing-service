@@ -2,7 +2,7 @@ import { asOwner, outbox } from '../support/db';
 import { Gym } from '../support/gym';
 import { RunningService } from '../support/service';
 
-/** US1, FR-001-FR-004: a receptionist enrolls a new client in one step. */
+/** A receptionist enrolls a new client in one step. */
 describe('enrollment', () => {
   let service: RunningService;
   beforeAll(async () => (service = await RunningService.start()));

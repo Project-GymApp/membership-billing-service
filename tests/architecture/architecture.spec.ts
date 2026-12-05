@@ -59,7 +59,7 @@ describe('architecture', () => {
   });
 
   it('calls no other service inside a transaction', () => {
-    const outbound = /\b(this\.(people|organization|catalog|caller|http)\b|tokens\.token\(|fetch\()/;
+    const outbound = /\b(this\.(people|organization|catalog|facts|caller|http)\b|tokens\.token\(|fetch\()/;
     const offenders = sources.flatMap(({ path, text }) =>
       callBodies(text, /\btransaction\.(run|system)\(/g).filter((body) => outbound.test(body)).map(() => path),
     );

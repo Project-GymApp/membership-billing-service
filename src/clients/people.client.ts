@@ -3,7 +3,7 @@ import { ConfigService } from '@nestjs/config';
 import { ApiError } from '../common/errors/api-error';
 import type { AppConfig } from '../config/app-config';
 import { PersonSummaryDto } from './dto/person-summary.dto';
-import { answerAs } from './http';
+import { readAs } from './http';
 import { PeerCaller } from './peer-caller.service';
 import { ServiceTokenClient } from './service-token.client';
 
@@ -19,7 +19,7 @@ export class PeopleClient {
   /** The client exists in this gym and is active, else `422 client-not-active`. Returns the display name. */
   async activeClient(tenantId: string, clientId: string): Promise<{ displayName: string | null }> {
     const a = await this.summary(tenantId, 'clients', clientId);
-    const client = a.status === 200 ? answerAs(PersonSummaryDto, a.body) : undefined;
+    const client = a.status === 200 ? readAs(PersonSummaryDto, a.body) : undefined;
     if (client?.status !== 'ACTIVE') {
       throw ApiError.unprocessable('client-not-active', 'The client does not exist in this gym or is not active');
     }
@@ -30,7 +30,7 @@ export class PeopleClient {
   async personName(tenantId: string, kind: 'clients' | 'staff', id: string): Promise<string | null> {
     try {
       const a = await this.summary(tenantId, kind, id);
-      return a.status === 200 ? (answerAs(PersonSummaryDto, a.body).displayName ?? null) : null;
+      return a.status === 200 ? (readAs(PersonSummaryDto, a.body)?.displayName ?? null) : null;
     } catch {
       return null;
     }

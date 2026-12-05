@@ -2,7 +2,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 
 /**
- * Every event this service publishes is one Audit (006) records, reading only
+ * Every event this service publishes is one Audit records, reading only
  * payload fields this service sends. Read from Audit's own repository - a
  * missing repository fails, never skips.
  */
@@ -32,7 +32,7 @@ describe('Audit records every Membership & Billing event', () => {
     expect(line).toBeDefined();
     const read = [...line!.matchAll(/'([a-zA-Z]+Id)'|\{([a-zA-Z]+)\}/g)].map((m) => m[1] ?? m[2]);
     for (const field of read) expect(sent).toContain(field);
-    // `client` adds the related CLIENT from clientId (006 consumed-events.md).
+    // `client` adds the related CLIENT from clientId.
     if (line!.includes(', client)')) expect(sent).toContain('clientId');
   });
 });

@@ -3,7 +3,7 @@ import { Gym } from '../support/gym';
 import { RunningService } from '../support/service';
 import { settle, waitFor } from '../support/wait';
 
-/** US5, FR-011, FR-014, SC-007: memberships expire on their own, exactly once. */
+/** Memberships expire on their own, exactly once. */
 describe('expiry', () => {
   let service: RunningService;
   // A second instance is stopped only at the end, after the main one's last test.

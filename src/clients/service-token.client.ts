@@ -74,6 +74,7 @@ export class ServiceTokenClient {
         }),
       );
       if (res.status < 200 || res.status >= 300) throw new Error(`token endpoint answered ${res.status}`);
+      // An answer that cannot be read is Auth failing.
       const body = parseAs(ServiceTokenDto, res.data);
       this.metrics.call('auth', 'ok');
       this.cache.set(audience, { token: body.access_token, expiresAt: now + body.expires_in * 1000 });

@@ -3,7 +3,7 @@ import { Gym } from '../support/gym';
 import { RunningService } from '../support/service';
 
 /**
- * User Story 8, FR-034, FR-043, SC-009: as gym A, every route against gym B's
+ * As gym A, every route against gym B's
  * records answers exactly as for identifiers that never existed, and gym A's
  * lists and totals contain nothing of gym B.
  */
@@ -63,7 +63,7 @@ describe('cross-tenant (US8)', () => {
 
   it('paying gym B\'s charge as gym A is unknown, and selling to gym B\'s client is refused', async () => {
     const pay = await a.pay({ clientId: sold.clientId, chargeIds: [chargeB], paymentMethodId: a.methodId, amount: 120000 });
-    expect(pay.status).toBe(422); // gym B's client is not a client of gym A (People C2)
+    expect(pay.status).toBe(422); // gym B's client is not a client of gym A
     const enroll = await a.enroll({ clientId: sold.clientId, branchId: a.branchId, planId: a.planId, paymentMethodId: a.methodId, amount: 170000 });
     expect([enroll.status, enroll.body.type]).toEqual([422, expect.stringMatching(/client-not-active$/)]);
     const ownClient = (await a.enrolled()).clientId;

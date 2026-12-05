@@ -3,7 +3,7 @@ import { existsSync } from 'node:fs';
 import { createCore, serve, shutdown } from './app';
 import { Logger } from './observability/logging';
 
-/** Starts with the database and the broker down (FR-025). Refuses to start on bad configuration. */
+/** Starts with the database and the broker down. Refuses to start on bad configuration. */
 async function bootstrap(): Promise<void> {
   const log = new Logger('bootstrap');
   // A local .env, for development; variables already set always win.

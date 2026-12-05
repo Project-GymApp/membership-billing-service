@@ -85,7 +85,7 @@ export class Gym {
     return this.call('POST', '/api/v1/payments', body, { 'Idempotency-Key': key });
   }
 
-  /** As Reporting would call C14-C16. */
+  /** As Reporting would call the internal routes. */
   async internal(path: string, scope?: string) {
     const token = await this.service.issuer.service(scope ? { scope } : {});
     return this.service.call('GET', path, token, undefined, { 'X-Virtue-Tenant-Id': this.tenantId });

@@ -9,17 +9,21 @@ import { QuoteDto } from './dto/quote.dto';
 import { RenewDto } from './dto/renew.dto';
 import { requireKey } from './idempotency.service';
 import type { Stored } from './interfaces/stored-answer.interface';
+import { SaleFacts } from './sale-facts.service';
 import { SalesService } from './sales.service';
 
-/** contracts/staff-api.md - selling. `sales.write`; the gym is always the session's. */
+/** Selling, with `sales.write`; the gym is always the session's. */
 @Controller('api/v1')
 export class SalesController {
-  constructor(private readonly sales: SalesService) {}
+  constructor(
+    private readonly sales: SalesService,
+    private readonly facts: SaleFacts,
+  ) {}
 
   @Get('branches/:branchId/plans')
   @RequiresPermission('sales.write')
   branchPlans(@Param('branchId', ParseUUIDPipe) branchId: string, @Query() q: BranchPlansQueryDto, @Req() req: AuthenticatedRequest) {
-    return this.sales.branchPlans(req.auth, branchId, q.limit, q.cursor);
+    return this.facts.branchPlans(req.auth, branchId, q.limit, q.cursor);
   }
 
   @Post('quotes')

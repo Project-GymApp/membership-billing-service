@@ -4,7 +4,7 @@ import { Proxy } from '../support/proxy';
 import { RunningService } from '../support/service';
 import { waitFor } from '../support/wait';
 
-/** US9 AS-2, FR-041, SC-008: sales never wait for the broker; their events follow it back, once. */
+/** Sales never wait for the broker; their events follow it back, once. */
 describe('broker outage (US9)', () => {
   it('sells with the broker down and publishes when it returns', async () => {
     const mq = Proxy.for(process.env.TEST_AMQP_URL!);

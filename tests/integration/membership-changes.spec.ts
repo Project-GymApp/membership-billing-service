@@ -2,7 +2,7 @@ import { asOwner, outbox } from '../support/db';
 import { Gym } from '../support/gym';
 import { RunningService } from '../support/service';
 
-/** US6, FR-008, FR-010, FR-012: staff manage access and end a membership. */
+/** Staff manage access and end a membership. */
 describe('changing a membership', () => {
   let service: RunningService;
   beforeAll(async () => (service = await RunningService.start()));

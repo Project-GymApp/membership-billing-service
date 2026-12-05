@@ -2,7 +2,7 @@ import { asOwner } from '../support/db';
 import { Gym } from '../support/gym';
 import { RunningService } from '../support/service';
 
-/** US2, FR-005, SC-006: a sold membership never changes behind the gym's back. */
+/** A sold membership never changes behind the gym's back. */
 describe('history', () => {
   let service: RunningService;
   beforeAll(async () => (service = await RunningService.start()));

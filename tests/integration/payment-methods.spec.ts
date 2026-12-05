@@ -1,7 +1,7 @@
 import { Gym } from '../support/gym';
 import { RunningService } from '../support/service';
 
-/** US7, FR-030: the gym defines how it takes money. */
+/** The gym defines how it takes money. */
 describe('payment methods', () => {
   let service: RunningService;
   beforeAll(async () => (service = await RunningService.start()));

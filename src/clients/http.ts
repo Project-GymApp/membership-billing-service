@@ -1,13 +1,12 @@
 import type { ClassConstructor } from 'class-transformer';
-import { ApiError } from '../common/errors/api-error';
 import { parseAs } from '../common/validation/parse-as';
 
-/** A peer's answer read as `dto`; one that cannot be read is the peer failing. */
-export function answerAs<T extends object>(dto: ClassConstructor<T>, body: Record<string, unknown>): T {
+/** A peer's answer read as `dto`, or undefined when it cannot be read; the caller gives that its meaning. */
+export function readAs<T extends object>(dto: ClassConstructor<T>, body: Record<string, unknown>): T | undefined {
   try {
     return parseAs(dto, body);
   } catch {
-    throw ApiError.dependencyUnavailable();
+    return undefined;
   }
 }
 
