@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import type { EntityManager } from 'typeorm';
+import type { QueryDeepPartialEntity } from 'typeorm/query-builder/QueryPartialEntity';
 import { Injectable } from '@nestjs/common';
 import { pgCode, pgConstraint } from '../common/concurrency';
 import { ApiError } from '../common/errors/api-error';
@@ -8,16 +9,19 @@ import { TenantTransaction } from '../database/tenant-transaction.service';
 import type { CreatePaymentMethodDto } from './dto/create-payment-method.dto';
 import type { ListPaymentMethodsDto } from './dto/list-payment-methods.dto';
 import type { UpdatePaymentMethodDto } from './dto/update-payment-method.dto';
-import type { PaymentMethodRow } from './interfaces/payment-method-row.interface';
+import { PaymentMethod } from './entities/payment-method.entity';
 import type { PaymentMethodView } from './interfaces/payment-method-view.interface';
 
-const view = (r: PaymentMethodRow): PaymentMethodView => ({
-  paymentMethodId: r.id,
-  name: r.name,
-  description: r.description,
-  displayOrder: r.display_order,
-  status: r.status,
-  version: r.version,
+/** The table checks `name_key = lower(btrim(name))`, so the key is computed by the same functions. */
+const NAME_KEY = 'lower(btrim(CAST(:name AS text)))';
+
+const view = (m: PaymentMethod): PaymentMethodView => ({
+  paymentMethodId: m.id,
+  name: m.name,
+  description: m.description,
+  displayOrder: m.displayOrder,
+  status: m.status,
+  version: m.version,
 });
 
 const nameTaken = () => ApiError.conflict('name-taken', 'This gym already has a payment method with that name');
@@ -32,10 +36,10 @@ export class PaymentMethodsService {
 
   list(s: Session, q: ListPaymentMethodsDto): Promise<{ items: PaymentMethodView[] }> {
     return this.transaction.run(s.tenantId, async (em) => {
-      const rows = await em.query<PaymentMethodRow[]>(
-        'SELECT * FROM payment_methods WHERE ($1::text IS NULL OR status = $1) ORDER BY display_order, name_key, id',
-        [q.status ?? null],
-      );
+      const rows = await em.find(PaymentMethod, {
+        where: q.status ? { status: q.status } : {},
+        order: { displayOrder: 'ASC', nameKey: 'ASC', id: 'ASC' },
+      });
       return { items: rows.map(view) };
     });
   }
@@ -48,11 +52,16 @@ export class PaymentMethodsService {
     const id = randomUUID();
     return unique(() =>
       this.transaction.run(s.tenantId, async (em) => {
-        await em.query(
-          `INSERT INTO payment_methods (id, tenant_id, name, name_key, description, display_order)
-           VALUES ($1, $2, $3::text, lower(btrim($3::text)), $4, $5)`,
-          [id, s.tenantId, dto.name, dto.description ?? null, dto.displayOrder ?? 0],
-        );
+        await em
+          .createQueryBuilder()
+          .insert()
+          .into(PaymentMethod)
+          .values({
+            id, tenantId: s.tenantId, name: dto.name, nameKey: () => NAME_KEY,
+            description: dto.description ?? null, displayOrder: dto.displayOrder ?? 0,
+          })
+          .setParameter('name', dto.name)
+          .execute();
         return view(await find(em, id));
       }),
     );
@@ -63,13 +72,17 @@ export class PaymentMethodsService {
       this.transaction.run(s.tenantId, async (em) => {
         const row = await find(em, id, true);
         if (row.version !== version) throw ApiError.preconditionFailed();
-        await em.query(
-          `UPDATE payment_methods SET name = COALESCE($2::text, name), name_key = lower(btrim(COALESCE($2::text, name))),
-                  description = CASE WHEN $3::boolean THEN $4::text ELSE description END,
-                  display_order = COALESCE($5, display_order), version = version + 1, updated_at = now()
-            WHERE id = $1`,
-          [id, dto.name ?? null, dto.description !== undefined, dto.description ?? null, dto.displayOrder ?? null],
-        );
+        const set: QueryDeepPartialEntity<PaymentMethod> = { version: () => 'version + 1', updatedAt: () => 'now()' };
+        if (dto.name != null) Object.assign(set, { name: dto.name, nameKey: () => NAME_KEY });
+        if (dto.description !== undefined) set.description = dto.description ?? null;
+        if (dto.displayOrder != null) set.displayOrder = dto.displayOrder;
+        await em
+          .createQueryBuilder()
+          .update(PaymentMethod)
+          .set(set)
+          .where('id = :id', { id })
+          .setParameters(dto.name != null ? { name: dto.name } : {})
+          .execute();
         return view(await find(em, id));
       }),
     );
@@ -81,16 +94,16 @@ export class PaymentMethodsService {
       const row = await find(em, id, true);
       if (row.version !== version) throw ApiError.preconditionFailed();
       if (row.status === status) return view(row);
-      await em.query('UPDATE payment_methods SET status = $2, version = version + 1, updated_at = now() WHERE id = $1', [id, status]);
+      await em.update(PaymentMethod, { id }, { status, version: () => 'version + 1', updatedAt: () => 'now()' });
       return view(await find(em, id));
     });
   }
 }
 
-async function find(em: EntityManager, id: string, lock = false): Promise<PaymentMethodRow> {
-  const rows = await em.query<PaymentMethodRow[]>(`SELECT * FROM payment_methods WHERE id = $1${lock ? ' FOR UPDATE' : ''}`, [id]);
-  if (!rows[0]) throw ApiError.notFound();
-  return rows[0];
+async function find(em: EntityManager, id: string, lock = false): Promise<PaymentMethod> {
+  const row = await em.findOne(PaymentMethod, { where: { id }, ...(lock && { lock: { mode: 'pessimistic_write' as const } }) });
+  if (!row) throw ApiError.notFound();
+  return row;
 }
 
 async function unique<T>(work: () => Promise<T>): Promise<T> {
