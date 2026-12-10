@@ -15,6 +15,8 @@ export class Gym {
   branchId = '';
   planId = '';
   methodId = '';
+  /** Quotes already given, by key and sale, so a retry under one key cites the same quote. */
+  private readonly quotes = new Map<string, ReturnType<RunningService['call']>>();
 
   private constructor(readonly service: RunningService) {}
 
@@ -64,9 +66,37 @@ export class Gym {
     return res.body as { paymentMethodId: string; version: number; name: string; status: string };
   }
 
-  /** POST /enrollments with a fresh key unless one is given. */
+  /** POST /quotes: records a quote; asserts 201. */
+  async quote(kind: 'ENROLLMENT' | 'RENEWAL', sale: { clientId: string; branchId?: string; planId?: string; code?: string }) {
+    const res = await this.call('POST', '/api/v1/quotes', { kind, branchId: this.branchId, planId: this.planId, ...sale });
+    if (res.status !== 201) throw new Error(`not quoted: ${res.status} ${JSON.stringify(res.body)}`);
+    return res.body as { quoteId: string; expiresAt: string; total: number; finalPrice: number; enrollmentFee: number };
+  }
+
+  /**
+   * POST /enrollments with a fresh key unless one is given. A body naming the
+   * sale (clientId, branchId, planId, code) is quoted first, as the front desk
+   * does on going to charge, and the sale cites the quote; a refused quote is
+   * the answer. One key and one sale cite one quote, so a retry is the same request.
+   */
   enroll(body: Record<string, unknown>, key: string = randomUUID()) {
-    return this.call('POST', '/api/v1/enrollments', body, { 'Idempotency-Key': key });
+    return this.sell('ENROLLMENT', '/api/v1/enrollments', body, key);
+  }
+
+  private async sell(kind: 'ENROLLMENT' | 'RENEWAL', path: string, body: Record<string, unknown>, key: string) {
+    const headers = { 'Idempotency-Key': key };
+    if (!('clientId' in body)) return this.call('POST', path, body, headers);
+    const { clientId, branchId, planId, code, ...rest } = body;
+    const sale = { kind, clientId, branchId, planId, ...(code !== undefined ? { code } : {}) };
+    const id = `${key} ${JSON.stringify(sale)}`;
+    const quoted = this.quotes.get(id) ?? this.call('POST', '/api/v1/quotes', sale);
+    this.quotes.set(id, quoted);
+    const res = await quoted;
+    if (res.status !== 201) {
+      this.quotes.delete(id);
+      return res;
+    }
+    return this.call('POST', path, { quoteId: res.body.quoteId, ...rest }, headers);
   }
 
   /** Enrolls a new active client with the full figures (170000: the fee and the plan, no code); asserts 201. */
@@ -77,8 +107,9 @@ export class Gym {
     return { clientId, ...(res.body as { enrollmentId: string; membershipId: string; paymentId: string; receiptNumber: number }) };
   }
 
+  /** POST /renewals; a body naming the sale is quoted first, as for `enroll`. */
   renew(body: Record<string, unknown>, key: string = randomUUID()) {
-    return this.call('POST', '/api/v1/renewals', body, { 'Idempotency-Key': key });
+    return this.sell('RENEWAL', '/api/v1/renewals', body, key);
   }
 
   pay(body: Record<string, unknown>, key: string = randomUUID()) {

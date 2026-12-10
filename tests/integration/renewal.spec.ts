@@ -87,12 +87,12 @@ describe('renewals', () => {
     expect(neither.status).toBe(400);
   });
 
-  it('a renewal paid now on account of an amount nobody saw is refused', async () => {
+  it('a renewal paid now with an amount other than the quote total is refused', async () => {
     const gym = await Gym.ready(service);
     const sold = await gym.enrolled();
     await end(gym, sold.membershipId);
     const res = await gym.renew(renewal(gym, sold.clientId, { payNow: { paymentMethodId: gym.methodId, amount: 170000 } }));
-    expect([res.status, res.body.type, res.body.figures?.total]).toEqual([409, expect.stringMatching(/amount-changed$/), 120000]);
+    expect([res.status, res.body.type]).toEqual([422, expect.stringMatching(/amount-mismatch$/)]);
   });
 
   describe('Clarification Q1: paid only once the current membership is over', () => {

@@ -12,18 +12,6 @@ describe('enrollment', () => {
     clientId, branchId: gym.branchId, planId: gym.planId, paymentMethodId: gym.methodId, ...extra,
   });
 
-  it('quotes the figures without recording anything', async () => {
-    const gym = await Gym.ready(service);
-    const clientId = gym.client();
-    const q = await gym.call('POST', '/api/v1/quotes', { kind: 'ENROLLMENT', clientId, branchId: gym.branchId, planId: gym.planId, code: 'estudiantes' });
-    expect(q.status).toBe(200);
-    expect(q.body).toMatchObject({ basePrice: 120000, discountAmount: 24000, finalPrice: 96000, enrollmentFee: 50000, total: 146000, currency: 'COP' });
-    expect(q.body.promotion).toMatchObject({ code: 'ESTUDIANTES', discountType: 'PERCENTAGE' });
-    const renewal = await gym.call('POST', '/api/v1/quotes', { kind: 'RENEWAL', clientId, branchId: gym.branchId, planId: gym.planId });
-    expect(renewal.body).toMatchObject({ enrollmentFee: 0, total: 120000 });
-    expect(await asOwner('SELECT 1 FROM enrollments WHERE tenant_id = $1', [gym.tenantId])).toHaveLength(0);
-  });
-
   it('records the enrollment, its membership, two paid charges, one payment, and the announcements', async () => {
     const gym = await Gym.ready(service);
     const clientId = gym.client();
@@ -121,12 +109,10 @@ describe('enrollment', () => {
     expect(await asOwner('SELECT 1 FROM enrollments WHERE tenant_id = $1', [gym.tenantId])).toHaveLength(0);
   });
 
-  it('refuses an amount nobody was shown, with the real figures', async () => {
+  it('refuses an amount other than the quote total', async () => {
     const gym = await Gym.ready(service);
     const res = await gym.enroll(sale(gym, gym.client(), { amount: 140000 }));
-    expect(res.status).toBe(409);
-    expect(res.body.type).toMatch(/amount-changed$/);
-    expect(res.body.figures).toMatchObject({ total: 170000, enrollmentFee: 50000, finalPrice: 120000 });
+    expect([res.status, res.body.type]).toEqual([422, expect.stringMatching(/amount-mismatch$/)]);
     expect(await asOwner('SELECT 1 FROM enrollments WHERE tenant_id = $1', [gym.tenantId])).toHaveLength(0);
   });
 

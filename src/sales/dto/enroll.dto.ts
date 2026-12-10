@@ -1,11 +1,7 @@
-import { IsOptional, IsString, IsUUID, MaxLength } from 'class-validator';
-import { Money } from '../../common/validators/money';
-import { Trim } from '../../common/validators/trim';
-import { SaleDto } from './sale.dto';
+import { IsUUID } from 'class-validator';
+import { PaymentPartDto } from './payment-part.dto';
 
-export class EnrollDto extends SaleDto {
-  @IsUUID() paymentMethodId!: string;
-  @Money() amount!: number;
-  @IsOptional() @Trim() @IsString() @MaxLength(60) reference?: string;
-  @IsOptional() @IsString() @MaxLength(2000) notes?: string;
+/** The quote it sells and how it is paid: the amount must be the quote's total. */
+export class EnrollDto extends PaymentPartDto {
+  @IsUUID() quoteId!: string;
 }

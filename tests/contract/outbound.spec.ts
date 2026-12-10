@@ -13,31 +13,38 @@ describe('outbound calls', () => {
 
   const claims = (auth: string | undefined) => decodeJwt(auth!.replace(/^Bearer /, '')) as Record<string, unknown>;
 
-  it('an enrollment calls C2, C5, C6 and C8 with the credential and gym each contract takes', async () => {
+  it('a quote and the enrollment citing it each call C2, C5, C6 and C8 with the credential and gym each contract takes', async () => {
     const gym = await Gym.ready(service);
+    const clientId = gym.client();
     service.deps.seen.length = 0;
-    const sold = await gym.enrolled({ code: 'estudiantes', amount: 146000 });
-    const seen = service.deps.seen;
+    const q = await gym.quote('ENROLLMENT', { clientId, code: 'estudiantes' });
+    const atQuote = service.deps.seen.splice(0);
+    const sold = await gym.enroll({ quoteId: q.quoteId, paymentMethodId: gym.methodId, amount: 146000 });
+    expect(sold.status).toBe(201);
+    const atSale = service.deps.seen.splice(0);
 
-    const c2 = seen.find((s) => s.dependency === 'people')!;
-    expect(c2.path).toBe(`/internal/v1/clients/${sold.clientId}/summary`);
-    expect(c2.headers['x-virtue-tenant-id']).toBe(gym.tenantId);
-    expect(claims(c2.headers.authorization)).toMatchObject({ aud: 'people', sub: 'billing', token_use: 'service', scope: 'people:person-summary' });
+    for (const [seen, code] of [[atQuote, 'estudiantes'], [atSale, null]] as const) {
+      const c2 = seen.find((s) => s.dependency === 'people')!;
+      expect(c2.path).toBe(`/internal/v1/clients/${clientId}/summary`);
+      expect(c2.headers['x-virtue-tenant-id']).toBe(gym.tenantId);
+      expect(claims(c2.headers.authorization)).toMatchObject({ aud: 'people', sub: 'billing', token_use: 'service', scope: 'people:person-summary' });
 
-    const org = seen.filter((s) => s.dependency === 'organization').map((s) => s.path).sort();
-    expect(org).toEqual([`/internal/v1/branches/${gym.branchId}`, '/internal/v1/configuration'].sort());
-    for (const s of seen.filter((x) => x.dependency === 'organization')) expect(s.headers.authorization).toBe(`Bearer ${gym.token}`);
+      const org = seen.filter((s) => s.dependency === 'organization').map((s) => s.path).sort();
+      expect(org).toEqual([`/internal/v1/branches/${gym.branchId}`, '/internal/v1/configuration'].sort());
+      for (const s of seen.filter((x) => x.dependency === 'organization')) expect(s.headers.authorization).toBe(`Bearer ${gym.token}`);
 
-    const c8 = seen.find((s) => s.dependency === 'catalog')!;
-    const url = new URL(c8.path, 'http://x');
-    expect(url.pathname).toBe(`/internal/v1/plans/${gym.planId}/purchasable-terms`);
-    expect(url.searchParams.get('branchId')).toBe(gym.branchId);
-    expect(url.searchParams.get('code')).toBe('estudiantes');
-    expect(Date.parse(url.searchParams.get('at')!)).toBeGreaterThan(Date.now() - 60_000);
-    expect(c8.headers['x-virtue-tenant-id']).toBe(gym.tenantId);
-    expect(claims(c8.headers.authorization)).toMatchObject({ aud: 'catalog', sub: 'billing' });
+      // At the sale, C8 only confirms the plan is still sold there: the price is the quote's.
+      const c8 = seen.find((s) => s.dependency === 'catalog')!;
+      const url = new URL(c8.path, 'http://x');
+      expect(url.pathname).toBe(`/internal/v1/plans/${gym.planId}/purchasable-terms`);
+      expect(url.searchParams.get('branchId')).toBe(gym.branchId);
+      expect(url.searchParams.get('code')).toBe(code);
+      expect(Date.parse(url.searchParams.get('at')!)).toBeGreaterThan(Date.now() - 60_000);
+      expect(c8.headers['x-virtue-tenant-id']).toBe(gym.tenantId);
+      expect(claims(c8.headers.authorization)).toMatchObject({ aud: 'catalog', sub: 'billing' });
 
-    for (const s of seen) expect(s.headers.traceparent).toMatch(/^00-[0-9a-f]{32}-[0-9a-f]{16}-01$/);
+      for (const s of seen) expect(s.headers.traceparent).toMatch(/^00-[0-9a-f]{32}-[0-9a-f]{16}-01$/);
+    }
   });
 
   it('a receipt calls C18 with a service token, and C2 for the client and the staff member', async () => {

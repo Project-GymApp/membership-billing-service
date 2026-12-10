@@ -16,7 +16,9 @@
   empty to them. An architecture test forbids any other route to the database.
 - **Peers' answers are validated.** Every answer from People, Organization, Catalog and Auth is read
   through its DTO; one that cannot be read never reaches a sale.
-- **Money is never trusted from the request.** The confirmed `amount` is compared with the total this
-  service computed from Catalog's terms; it never sets a price.
+- **Money is never trusted from the request.** A sale's price comes from the quote this service
+  recorded from Catalog's terms and Organization's fee; the `amount` taken is compared with the
+  quote's total and never sets a price. A quote is the gym's own (RLS), expires after 30 minutes and
+  serves one sale, so it cannot be replayed at an old price.
 - **Idempotency keys** are scoped per gym; a key reused for another body is refused, not replayed.
 - **Logs** carry identifiers only - never names, amounts, codes or reasons.

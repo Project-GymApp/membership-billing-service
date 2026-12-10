@@ -20,7 +20,8 @@ NestJS 11 on Node 24 · PostgreSQL through TypeORM 1.1 (own `DataSource`, no `@n
 
 ```text
 src/
-  sales/            quotes, enrollments, renewals, payments; idempotency; one transaction per sale;
+  sales/            quote previews and recorded quotes, enrollments, renewals, payments; idempotency;
+                    one transaction per sale;
                     sale-facts reads People, Organization and Catalog before it
   memberships/      reads, authorized branches, ending; the expiry sweeper; shared records
   charges/          outstanding and overdue, voiding, payment reads, receipts
@@ -65,11 +66,15 @@ its SQL file from `sql/` unchanged; history is TypeORM's `migrations` table.
    transaction after every external fact is in hand; any failure leaves nothing.
    `tests/integration/enrollment-atomicity.spec.ts` fails each write in turn.
 2. **A race the database does not settle.** One enrollment per client, one active membership, one
-   pending renewal, a charge paid once, only renewals unpaid - each a constraint (research R-402).
+   pending renewal, a charge paid once, only renewals unpaid - each a constraint (research R-402); one
+   sale per quote - its row lock.
 3. **A call to another service inside a transaction** (001 FR-242). `tests/architecture/`.
 4. **A DELETE** - in a grant, a statement or a route.
-5. **An amount nobody was shown.** A sale carries the total the receptionist confirmed; a different
-   one is `409 amount-changed` with the real figures.
+5. **An amount nobody was shown.** A sale cites the quote recorded when the receptionist went to
+   charge and records exactly its figures, even if the price, promotion or fee changed since (research
+   R-417). A quote holds for 30 minutes and serves one sale: `409 quote-expired`, `409 quote-used`,
+   `422 quote-mismatch`; an amount other than its total is `422 amount-mismatch`.
+   `POST /api/v1/quotes/preview` gives the figures while choosing and records nothing.
 6. **A renewal paid while the current membership is active** (Clarification Q1).
 
 ## Local development

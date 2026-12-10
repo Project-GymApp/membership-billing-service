@@ -26,8 +26,14 @@ export class SalesController {
     return this.facts.branchPlans(req.auth, branchId, q.limit, q.cursor);
   }
 
-  @Post('quotes')
+  @Post('quotes/preview')
   @HttpCode(200)
+  @RequiresPermission('sales.write')
+  preview(@Body() dto: QuoteDto, @Req() req: AuthenticatedRequest) {
+    return this.sales.preview(req.auth, dto);
+  }
+
+  @Post('quotes')
   @RequiresPermission('sales.write')
   quote(@Body() dto: QuoteDto, @Req() req: AuthenticatedRequest) {
     return this.sales.quote(req.auth, dto);

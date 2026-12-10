@@ -57,17 +57,24 @@ paths:
       security: [{ session: [] }]
       parameters: [{ name: branchId, in: path, required: true, schema: { type: string, format: uuid } }, { $ref: '#/components/parameters/limit' }, { $ref: '#/components/parameters/cursor' }]
       responses: { '200': { description: '{ items, nextCursor }' }, '503': { $ref: '#/components/responses/Problem' } }
-  /api/v1/quotes:
+  /api/v1/quotes/preview:
     post:
-      operationId: quote
-      summary: The figures for the form; records nothing
+      operationId: previewQuote
+      summary: The figures while the sale is chosen; records nothing (FR-045)
       security: [{ session: [] }]
       requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/QuoteInput' } } } }
       responses: { '200': { content: { application/json: { schema: { $ref: '#/components/schemas/Figures' } } }, description: Figures }, '409': { $ref: '#/components/responses/Problem' }, '422': { $ref: '#/components/responses/Problem' }, '503': { $ref: '#/components/responses/Problem' } }
+  /api/v1/quotes:
+    post:
+      operationId: quote
+      summary: On going to charge - records the quote, held 30 minutes for one sale (FR-045a, R-417)
+      security: [{ session: [] }]
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/QuoteInput' } } } }
+      responses: { '201': { content: { application/json: { schema: { $ref: '#/components/schemas/Quote' } } }, description: Quote }, '409': { $ref: '#/components/responses/Problem' }, '422': { $ref: '#/components/responses/Problem' }, '503': { $ref: '#/components/responses/Problem' } }
   /api/v1/enrollments:
     post:
       operationId: enroll
-      summary: All or nothing (FR-002). 409 already-enrolled, amount-changed; 422 client-not-active, branch-not-active, invalid-code, payment-method-not-active
+      summary: All or nothing (FR-002), at the cited quote's figures (FR-046). 404 unknown quote; 409 already-enrolled, quote-expired, quote-used, plan-archived, not-offered-here; 422 quote-mismatch, amount-mismatch, client-not-active, branch-not-active, payment-method-not-active
       security: [{ session: [] }]
       parameters: [{ $ref: '#/components/parameters/idempotencyKey' }]
       requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/EnrollInput' } } } }
@@ -75,7 +82,7 @@ paths:
   /api/v1/renewals:
     post:
       operationId: renew
-      summary: payNow or onAccount. Paid only with no active membership (Q1) - 409 membership-still-active with endsAt
+      summary: payNow or onAccount, at the cited quote's figures (FR-046). Paid only with no active membership (Q1) - 409 membership-still-active with endsAt. 404 unknown quote; 409 quote-expired, quote-used, not-enrolled, renewal-pending; 422 quote-mismatch, amount-mismatch
       security: [{ session: [] }]
       parameters: [{ $ref: '#/components/parameters/idempotencyKey' }]
       requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/RenewInput' } } } }
@@ -301,19 +308,20 @@ components:
     Figures:
       type: object
       properties: { basePrice: { type: number }, discountAmount: { type: number }, finalPrice: { type: number }, enrollmentFee: { type: number }, total: { type: number }, currency: { type: string }, promotion: { type: [object, 'null'] }, offeredBranchIds: { type: array, items: { type: string } } }
+    Quote:
+      allOf:
+        - { type: object, required: [quoteId, expiresAt], properties: { quoteId: { type: string, format: uuid }, expiresAt: { type: string, format: date-time } } }
+        - { $ref: '#/components/schemas/Figures' }
     EnrollInput:
       type: object
-      required: [clientId, branchId, planId, paymentMethodId, amount]
-      properties: { clientId: { type: string, format: uuid }, branchId: { type: string, format: uuid }, planId: { type: string, format: uuid }, code: { type: string }, paymentMethodId: { type: string, format: uuid }, amount: { type: number, description: 'The total the receptionist confirmed' }, reference: { type: string, maxLength: 60 }, notes: { type: string } }
+      required: [quoteId, paymentMethodId, amount]
+      properties: { quoteId: { type: string, format: uuid }, paymentMethodId: { type: string, format: uuid }, amount: { type: number, description: "The quote's total, as taken" }, reference: { type: string, maxLength: 60 }, notes: { type: string } }
     RenewInput:
       type: object
-      required: [clientId, branchId, planId]
-      description: Exactly one of payNow and onAccount
+      required: [quoteId]
+      description: Exactly one of payNow and onAccount; payNow.amount is the quote's total
       properties:
-        clientId: { type: string, format: uuid }
-        branchId: { type: string, format: uuid }
-        planId: { type: string, format: uuid }
-        code: { type: string }
+        quoteId: { type: string, format: uuid }
         payNow: { type: object, required: [paymentMethodId, amount], properties: { paymentMethodId: { type: string, format: uuid }, amount: { type: number }, reference: { type: string }, notes: { type: string } } }
         onAccount: { type: object, properties: { dueAt: { type: string, format: date-time } } }
     PayInput:
