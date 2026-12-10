@@ -7,7 +7,7 @@ import { appUrl, inTenant, ownerUrl, rawClient } from '../support/db';
  * billing_app through a raw client, so they cannot depend on application code.
  */
 const TENANT_TABLES = [
-  'charges', 'enrollments', 'idempotency_keys', 'membership_branches', 'memberships', 'payment_methods', 'payments', 'receipt_counters',
+  'charges', 'enrollments', 'idempotency_keys', 'membership_branches', 'memberships', 'payment_methods', 'payments', 'quotes', 'receipt_counters',
 ];
 const UNTENANTED = ['expiry_schedule', 'migrations', 'outbox'];
 
@@ -51,6 +51,11 @@ describe('two gyms\' money never meets (US8)', () => {
       "SELECT table_name, privilege_type FROM information_schema.role_table_grants WHERE grantee = 'billing_app'");
     expect(rows.filter((r) => r.privilege_type === 'DELETE')).toEqual([]);
     expect([...new Set(rows.map((r) => r.privilege_type))].sort()).toEqual(['INSERT', 'SELECT', 'UPDATE']);
+    // A quote is updated only to mark it used.
+    expect(rows.filter((r) => r.table_name === 'quotes').map((r) => r.privilege_type).sort()).toEqual(['INSERT', 'SELECT']);
+    const cols = await owner.query<{ column_name: string }>(
+      "SELECT column_name FROM information_schema.column_privileges WHERE grantee = 'billing_app' AND table_name = 'quotes' AND privilege_type = 'UPDATE' ORDER BY 1");
+    expect(cols.rows.map((r) => r.column_name)).toEqual(['used_at', 'used_by_id']);
   });
 
   it('RLS direct / tenant variable required: nothing without a gym, only your own with one', async () => {

@@ -40,5 +40,6 @@ export function migrations(appPassword: string): MigrationClass[] {
     sqlMigration('ChargesPayments0000000000004', '004_charges_payments.sql'),
     sqlMigration('Idempotency0000000000005', '005_idempotency.sql'),
     sqlMigration('OutboxExpiry0000000000006', '006_outbox_expiry.sql'),
+    sqlMigration('Quotes0000000000007', '007_quotes.sql'),
   ];
 }
