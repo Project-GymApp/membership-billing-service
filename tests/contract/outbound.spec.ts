@@ -65,6 +65,12 @@ describe('outbound calls', () => {
     expect(res.body.items).toEqual([{ planId: gym.planId, name: 'Mensual Full', basePrice: 120000, durationValue: 1, durationUnit: 'MONTH' }]);
   });
 
+  it('C9 takes at most 100 a page, as Catalog does: more is refused here, not reported as Catalog down', async () => {
+    const gym = await Gym.ready(service);
+    expect((await gym.call('GET', `/api/v1/branches/${gym.branchId}/plans?limit=101`)).status).toBe(400);
+    expect((await gym.call('GET', `/api/v1/branches/${gym.branchId}/plans?limit=100`)).status).toBe(200);
+  });
+
   it('obtains one token per audience and reuses it; with Auth down keeps using it until it expires', async () => {
     const gym = await Gym.ready(service);
     const before = service.issuer.issued.get('catalog') ?? 0;
