@@ -153,6 +153,11 @@ export class FakeDependencies {
         const name = this.gyms.get(identity[1]);
         return name ? json(200, { tenantId: identity[1], name, slug: 'gym' }) : json(404);
       }
+      if (path === '/internal/v1/branches') {
+        if (!service('organization', 'organization:branches-list')) return json(401);
+        const items = [...this.branches.entries()].filter(([, b]) => b.tenantId === headerTenant).map(([branchId]) => ({ branchId, name: 'Sede Norte', status: 'ACTIVE' }));
+        return json(200, { items, nextCursor: null });
+      }
       const tenant = claims && claims.token_use === undefined ? claims.tenant : undefined;
       if (typeof tenant !== 'string') return json(401);
       if (path === '/internal/v1/configuration') {

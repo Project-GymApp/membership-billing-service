@@ -34,7 +34,7 @@ export class MembershipsService {
   ) {}
 
   /** The client's enrollment, active membership and full history, newest first. */
-  forClient(s: Session, clientId: string) {
+  forClient(s: Pick<Session, 'tenantId'>, clientId: string) {
     return this.transaction.run(s.tenantId, async (em) => {
       const e = await em.findOne(Enrollment, {
         select: { id: true, branchId: true, enrollmentFee: true, currency: true, enrolledAt: true },

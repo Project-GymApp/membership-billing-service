@@ -3,6 +3,7 @@ import { ConfigService } from '@nestjs/config';
 import { ApiError } from '../common/errors/api-error';
 import type { AppConfig } from '../config/app-config';
 import { BranchDto } from './dto/branch.dto';
+import { BranchPageDto } from './dto/branch-page.dto';
 import { OperatingConfigurationDto } from './dto/operating-configuration.dto';
 import { TenantIdentityDto } from './dto/tenant-identity.dto';
 import { readAs } from './http';
@@ -49,6 +50,24 @@ export class OrganizationClient {
       return a.status === 200 ? (readAs(TenantIdentityDto, a.body)?.name ?? null) : null;
     } catch {
       return null;
+    }
+  }
+
+  /**
+   * The gym's branch names by id, for a client who may not read Organization's
+   * staff routes (013). Empty when Organization cannot answer; never throws.
+   * ponytail: first 200 branches only; page through if a gym ever has more.
+   */
+  async branchNames(tenantId: string): Promise<Map<string, string>> {
+    try {
+      const a = await this.caller.get('organization', `${this.base()}/internal/v1/branches?limit=200`, {
+        authorization: `Bearer ${await this.tokens.token('organization')}`,
+        'x-virtue-tenant-id': tenantId,
+      });
+      const page = a.status === 200 ? readAs(BranchPageDto, a.body) : undefined;
+      return new Map((page?.items ?? []).map((b) => [b.branchId, b.name]));
+    } catch {
+      return new Map();
     }
   }
 

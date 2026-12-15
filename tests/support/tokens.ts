@@ -64,7 +64,7 @@ export class TestIssuer {
       return void res.writeHead(401, { 'content-type': 'application/json' }).end(JSON.stringify({ error: 'invalid_client' }));
     }
     const audience = form.get('audience') ?? '';
-    const scope = { people: 'people:person-summary', organization: 'organization:tenant-identity', catalog: 'catalog:purchasable-terms catalog:branch-plans' }[audience];
+    const scope = { people: 'people:person-summary', organization: 'organization:tenant-identity organization:branches-list', catalog: 'catalog:purchasable-terms catalog:branch-plans' }[audience];
     if (!scope) return void res.writeHead(403, { 'content-type': 'application/json' }).end(JSON.stringify({ error: 'invalid_scope' }));
     this.issued.set(audience, (this.issued.get(audience) ?? 0) + 1);
     const token = await this.service({ aud: audience, scope, sub: 'billing' });
@@ -86,6 +86,17 @@ export class TestIssuer {
       .setIssuedAt(Math.min(now, exp - 1))
       .setExpirationTime(exp)
       .setJti(randomUUID())
+      .sign(this.key);
+  }
+
+  /** A client session (013): `client`, and no staff, perms, audience or token_use. */
+  clientSession(tenantId: string, clientId: string): Promise<string> {
+    return new SignJWT({ tenant: tenantId, client: clientId })
+      .setProtectedHeader({ alg: 'RS256', typ: 'JWT', kid: 'test-1' })
+      .setIssuer('virtue-auth')
+      .setSubject(randomUUID())
+      .setIssuedAt()
+      .setExpirationTime('10m')
       .sign(this.key);
   }
 

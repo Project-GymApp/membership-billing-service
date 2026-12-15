@@ -29,7 +29,7 @@ export class ChargesService {
   ) {}
 
   /** Outstanding first by due date when listing PENDING; otherwise newest first. */
-  charges(s: Session, q: ChargesQueryDto) {
+  charges(s: Pick<Session, 'tenantId'>, q: ChargesQueryDto) {
     const limit = q.limit ?? 50;
     const after = decodeCursor(q.cursor);
     const status = q.overdueOnly ? 'PENDING' : (q.status ?? null);
@@ -69,7 +69,7 @@ export class ChargesService {
     });
   }
 
-  payments(s: Session, q: PaymentsQueryDto) {
+  payments(s: Pick<Session, 'tenantId'>, q: PaymentsQueryDto) {
     const limit = q.limit ?? 50;
     const after = decodeCursor(q.cursor);
     return this.transaction.run(s.tenantId, async (em) => {

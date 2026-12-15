@@ -3,6 +3,7 @@ import { ConfigService } from '@nestjs/config';
 import { NestFactory } from '@nestjs/core';
 import { ChargesModule } from './charges/charges.module';
 import { MembershipsModule } from './memberships/memberships.module';
+import { MeModule } from './me/me.module';
 import { PaymentMethodsModule } from './payment-methods/payment-methods.module';
 import { BillingReportsModule } from './billing-reports/billing-reports.module';
 import { SalesModule } from './sales/sales.module';
@@ -24,7 +25,7 @@ import { correlationMiddleware } from './observability/correlation';
  *
  * No operator port: nothing here is written by an operator.
  */
-export const API_MODULES: Type[] = [PaymentMethodsModule, SalesModule, MembershipsModule, ChargesModule, BillingReportsModule];
+export const API_MODULES: Type[] = [PaymentMethodsModule, SalesModule, MembershipsModule, ChargesModule, MeModule, BillingReportsModule];
 export const MANAGEMENT_MODULES: Type[] = [HealthModule];
 
 /** Builds the core and runs its bootstrap hooks. Rejects before any port opens on bad configuration. */

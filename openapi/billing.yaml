@@ -190,6 +190,28 @@ paths:
       security: [{ session: [] }]
       parameters: [{ $ref: '#/components/parameters/clientId' }]
       responses: { '200': { description: '{ items: Payment[], nextCursor }' } }
+  # --- Client portal (013 contracts/client-api.md): a client session, never a staff one ---------
+  /api/v1/me/membership:
+    get:
+      operationId: myMembership
+      security: [{ clientSession: [] }]
+      responses: { '200': { description: '{ active: Membership & { branches: [{ id, name }] } | null, lastEnded: { planName, endedAt } | null }' }, '401': { $ref: '#/components/responses/Problem' } }
+  /api/v1/me/memberships:
+    get:
+      operationId: myMemberships
+      security: [{ clientSession: [] }]
+      responses: { '200': { description: '{ items: Membership[] }, newest first' }, '401': { $ref: '#/components/responses/Problem' } }
+  /api/v1/me/charges:
+    get:
+      operationId: myCharges
+      security: [{ clientSession: [] }]
+      responses: { '200': { description: '{ items: Charge[] } outstanding, overdue first' }, '401': { $ref: '#/components/responses/Problem' } }
+  /api/v1/me/payments:
+    get:
+      operationId: myPayments
+      security: [{ clientSession: [] }]
+      parameters: [{ $ref: '#/components/parameters/cursor' }]
+      responses: { '200': { description: '{ items: Payment[], nextCursor }' }, '401': { $ref: '#/components/responses/Problem' } }
   /api/v1/charges/{id}/void:
     post:
       operationId: voidCharge
@@ -285,6 +307,7 @@ components:
   securitySchemes:
     session: { type: http, scheme: bearer, bearerFormat: 'Staff session (001 tokens.md)' }
     serviceToken: { type: http, scheme: bearer, bearerFormat: 'Service token (001 C21, aud billing)' }
+    clientSession: { type: http, scheme: bearer, bearerFormat: 'Client session (001 tokens.md, 013)' }
   parameters:
     id: { name: id, in: path, required: true, schema: { type: string, format: uuid } }
     clientId: { name: clientId, in: path, required: true, schema: { type: string, format: uuid } }
