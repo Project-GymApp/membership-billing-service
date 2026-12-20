@@ -6,6 +6,7 @@ import { MembershipsModule } from './memberships/memberships.module';
 import { MeModule } from './me/me.module';
 import { PaymentMethodsModule } from './payment-methods/payment-methods.module';
 import { BillingReportsModule } from './billing-reports/billing-reports.module';
+import { EligibilityModule } from './eligibility/eligibility.module';
 import { SalesModule } from './sales/sales.module';
 import { ApiErrorFilter } from './common/filters/api-error.filter';
 import { validationPipe } from './common/pipes/validation.pipe';
@@ -20,12 +21,12 @@ import { correlationMiddleware } from './observability/correlation';
  * Two listeners, each its own Nest application over the one
  * core:
  *
- * - 8087  `/api/v1` (staff); `/internal/v1` (Reporting)
+ * - 8087  `/api/v1` (staff); `/internal/v1` (Reporting; C33 for Scheduling)
  * - 8187  health and metrics
  *
  * No operator port: nothing here is written by an operator.
  */
-export const API_MODULES: Type[] = [PaymentMethodsModule, SalesModule, MembershipsModule, ChargesModule, MeModule, BillingReportsModule];
+export const API_MODULES: Type[] = [PaymentMethodsModule, SalesModule, MembershipsModule, ChargesModule, MeModule, BillingReportsModule, EligibilityModule];
 export const MANAGEMENT_MODULES: Type[] = [HealthModule];
 
 /** Builds the core and runs its bootstrap hooks. Rejects before any port opens on bad configuration. */

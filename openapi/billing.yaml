@@ -228,6 +228,13 @@ paths:
       security: [{ serviceToken: [billing:client-memberships] }]
       parameters: [{ $ref: '#/components/parameters/clientId' }, { $ref: '#/components/parameters/tenant' }, { $ref: '#/components/parameters/limit' }, { $ref: '#/components/parameters/cursor' }]
       responses: { '200': { description: '{ active, items, nextCursor }' }, '400': { $ref: '#/components/responses/Problem' }, '401': { $ref: '#/components/responses/Problem' }, '403': { $ref: '#/components/responses/Problem' } }
+  /internal/v1/clients/{clientId}/booking-eligibility:
+    get:
+      operationId: c33BookingEligibility
+      description: Scheduling (014). The active membership's own authorized branches and included activities; no active membership, or an unknown client, is active false with empty lists and nulls.
+      security: [{ serviceToken: [billing:booking-eligibility] }]
+      parameters: [{ $ref: '#/components/parameters/clientId' }, { $ref: '#/components/parameters/tenant' }]
+      responses: { '200': { description: '{ active, membershipId, endDate, authorizedBranchIds, includedActivityIds }' }, '400': { $ref: '#/components/responses/Problem' }, '401': { $ref: '#/components/responses/Problem' }, '403': { $ref: '#/components/responses/Problem' } }
   /internal/v1/memberships/expiring:
     get:
       operationId: c15Expiring
