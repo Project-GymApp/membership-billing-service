@@ -7,7 +7,8 @@ import { appUrl, inTenant, ownerUrl, rawClient } from '../support/db';
  * billing_app through a raw client, so they cannot depend on application code.
  */
 const TENANT_TABLES = [
-  'charges', 'enrollments', 'idempotency_keys', 'membership_branches', 'memberships', 'payment_methods', 'payments', 'quotes', 'receipt_counters',
+  'charges', 'enrollments', 'idempotency_keys', 'membership_branches',
+  'membership_included_activities', 'memberships', 'payment_methods', 'payments', 'quotes', 'receipt_counters',
 ];
 const UNTENANTED = ['expiry_schedule', 'migrations', 'outbox'];
 
