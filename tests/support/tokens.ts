@@ -111,6 +111,19 @@ export class TestIssuer {
       .sign(this.key);
   }
 
+  /** An operator's token (015), as the console gets it from Auth. No route of this service takes one. */
+  operatorToken(): Promise<string> {
+    return new SignJWT({ token_use: 'operator', sid: randomUUID() })
+      .setProtectedHeader({ alg: 'RS256', typ: 'op+jwt', kid: 'test-1' })
+      .setIssuer('virtue-auth')
+      .setAudience('virtue-console')
+      .setSubject(randomUUID())
+      .setIssuedAt()
+      .setExpirationTime('45s')
+      .setJti(randomUUID())
+      .sign(this.key);
+  }
+
   stop(): Promise<void> {
     return new Promise((resolve) => {
       this.server.closeAllConnections();
