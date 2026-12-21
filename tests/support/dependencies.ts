@@ -24,6 +24,7 @@ export interface PlanSpec {
   durationUnit?: 'DAY' | 'WEEK' | 'MONTH' | 'YEAR';
   basePrice?: number;
   offeredBranchIds: string[];
+  includedActivityIds?: string[];
   archived?: boolean;
   promotions?: Record<string, { discountType: 'PERCENTAGE' | 'FIXED'; discountValue: number; name?: string; requirement?: string | null }>;
 }
@@ -90,7 +91,7 @@ export class FakeDependencies {
     }]));
     this.plans.set(id, {
       tenantId, name: spec.name ?? 'Mensual Full', description: spec.description ?? null, durationValue: spec.durationValue ?? 1,
-      durationUnit: spec.durationUnit ?? 'MONTH', basePrice: spec.basePrice ?? 120000, offeredBranchIds: spec.offeredBranchIds,
+      durationUnit: spec.durationUnit ?? 'MONTH', basePrice: spec.basePrice ?? 120000, offeredBranchIds: spec.offeredBranchIds, includedActivityIds: spec.includedActivityIds ?? [],
       archived: spec.archived ?? false, promotions,
     });
     return id;
@@ -183,7 +184,7 @@ export class FakeDependencies {
         if (code && !promotion) return problem(422, 'invalid-code');
         return json(200, {
           planId: terms[1], name: plan.name, description: plan.description, durationValue: plan.durationValue,
-          durationUnit: plan.durationUnit, basePrice: plan.basePrice, offeredBranchIds: plan.offeredBranchIds, promotion: promotion ?? null,
+          durationUnit: plan.durationUnit, basePrice: plan.basePrice, offeredBranchIds: plan.offeredBranchIds, includedActivityIds: plan.includedActivityIds, promotion: promotion ?? null,
         });
       }
       const list = /^\/internal\/v1\/branches\/([^/]+)\/plans$/.exec(path);

@@ -5,6 +5,7 @@ import { OutboxService } from '../messaging/outbox.service';
 import { fromCents } from '../pricing/pricing';
 import { ExpirySchedule } from './entities/expiry-schedule.entity';
 import { MembershipBranch } from './entities/membership-branch.entity';
+import { MembershipIncludedActivity } from './entities/membership-included-activity.entity';
 import { Membership } from './entities/membership.entity';
 import type { NewMembership } from './interfaces/new-membership.interface';
 
@@ -34,6 +35,11 @@ export class MembershipRecords {
     const branchIds = [...new Set(t.offeredBranchIds)];
     if (branchIds.length) {
       await em.insert(MembershipBranch, branchIds.map((branchId) => ({ tenantId: m.tenantId, membershipId: id, branchId })));
+    }
+    // The activities the plan includes in this sale's terms, frozen: a later plan change never reaches them (014 FR-032).
+    const activityIds = [...new Set(t.includedActivityIds ?? [])];
+    if (activityIds.length) {
+      await em.insert(MembershipIncludedActivity, activityIds.map((activityId) => ({ tenantId: m.tenantId, membershipId: id, activityId })));
     }
     await em.insert(ExpirySchedule, { membershipId: id, tenantId: m.tenantId, dueAt: m.endsAt });
     return id;

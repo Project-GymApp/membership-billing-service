@@ -11,5 +11,7 @@ export class PurchasableTermsDto implements PurchasableTerms {
   @IsIn(['DAY', 'WEEK', 'MONTH', 'YEAR']) durationUnit!: 'DAY' | 'WEEK' | 'MONTH' | 'YEAR';
   @IsNumber() basePrice!: number;
   @IsArray() @IsUUID('all', { each: true }) offeredBranchIds!: string[];
+  /** Required: a sale that lost them would freeze a membership without its activities. */
+  @IsArray() @IsUUID('all', { each: true }) includedActivityIds!: string[];
   @IsOptional() @ValidateNested() @Type(() => TermsPromotionDto) promotion!: TermsPromotionDto | null;
 }

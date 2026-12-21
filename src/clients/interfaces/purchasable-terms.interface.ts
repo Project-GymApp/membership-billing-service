@@ -7,6 +7,8 @@ export interface PurchasableTerms {
   readonly durationUnit: 'DAY' | 'WEEK' | 'MONTH' | 'YEAR';
   readonly basePrice: number;
   readonly offeredBranchIds: string[];
+  /** Absent only on terms held before 014 (an open quote or pending charge). */
+  readonly includedActivityIds?: string[];
   readonly promotion: null | {
     readonly promotionId: string;
     readonly name: string;
