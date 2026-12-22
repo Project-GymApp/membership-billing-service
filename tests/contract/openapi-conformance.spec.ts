@@ -5,10 +5,6 @@ import { RequestMethod, type Type } from '@nestjs/common';
 
 import { API_MODULES } from '../../src/app';
 
-/**
- * openapi/billing.yaml is the published contract: every route served on 8087 is
- * documented there and nothing documented is missing from the service.
- */
 const doc = readFileSync(join(__dirname, '..', '..', 'openapi', 'billing.yaml'), 'utf8');
 
 function documented(): string[] {
@@ -43,6 +39,6 @@ describe('OpenAPI conformance', () => {
   it('documents exactly the routes served on 8087', () => {
 
     expect(served().sort()).toEqual(documented().sort());
-    expect(documented().length).toBe(37); // 32 + the four client portal routes (013) + C33 (014)
+    expect(documented().length).toBe(37);
   });
 });

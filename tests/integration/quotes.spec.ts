@@ -3,7 +3,6 @@ import { asOwner } from '../support/db';
 import { Gym } from '../support/gym';
 import { RunningService } from '../support/service';
 
-/** The figures while choosing (a preview) and the quote recorded on going to charge (FR-045, FR-045a, R-417). */
 describe('quotes', () => {
   let service: RunningService;
   beforeAll(async () => (service = await RunningService.start()));

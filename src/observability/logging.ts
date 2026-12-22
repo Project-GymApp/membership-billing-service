@@ -1,13 +1,6 @@
 import { currentContext } from './correlation';
 import type { LogContext } from './interfaces/log-context.interface';
 
-/**
- * Structured logs carrying tenant and correlation id.
- *
- * The logger is given identifiers, never an event: a description, a display
- * name or any payload value must not reach a log line. Anything not on the
- * list below is dropped rather than trusted.
- */
 const ALLOWED: ReadonlyArray<keyof LogContext> = ['tenantId', 'eventId', 'eventType', 'producer', 'reason', 'outcome', 'detail'];
 
 export class Logger {
@@ -38,7 +31,6 @@ export class Logger {
   }
 }
 
-/** Error codes are safe to log; messages may interpolate connection details or values. */
 export function errorCode(err: unknown): string {
   return (err as { code?: string })?.code ?? (err as Error)?.name ?? 'unknown';
 }

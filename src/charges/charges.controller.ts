@@ -6,7 +6,6 @@ import { ChargesQueryDto } from './dto/charges-query.dto';
 import { PaymentsQueryDto } from './dto/payments-query.dto';
 import { VoidChargeDto } from './dto/void-charge.dto';
 
-/** Charges, payments and receipts on the staff API. */
 @Controller('api/v1')
 export class ChargesController {
   constructor(private readonly charges: ChargesService) {}

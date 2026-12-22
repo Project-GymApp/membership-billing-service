@@ -3,11 +3,6 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { RunningService } from '../support/service';
 
-/**
- * 015 FR-023: an operator of Virtue is nobody in a gym. Their token is refused
- * with 401 on every route for staff, clients and services. The document lists
- * every served route (openapi-conformance), so one added later is covered too.
- */
 const doc = readFileSync(join(__dirname, '..', '..', 'openapi', 'billing.yaml'), 'utf8');
 
 function documented(): string[] {

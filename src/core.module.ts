@@ -8,13 +8,6 @@ import { MessagingModule } from './messaging/messaging.module';
 import { ObservabilityModule } from './observability/observability.module';
 import { Keys } from './security/keys.service';
 
-/**
- * Everything the two listeners share, built once: the
- * configuration, the data source, Auth's key set, this service's own service-token
- * client and the clients of People, Organization and Catalog, the broker, the
- * relay, the expiry sweeper and the metrics registry. Configuration is
- * validated from `env` alone and never written back into process.env.
- */
 @Module({})
 export class CoreModule {
   static forRoot(env: NodeJS.ProcessEnv = process.env): DynamicModule {

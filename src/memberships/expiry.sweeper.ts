@@ -9,14 +9,6 @@ import { MembershipRecords } from './membership-records.service';
 
 const BATCH = 200;
 
-/**
- * Expires memberships with no one doing anything.
- * Due rows are found across gyms in the untenanted schedule; each is then
- * expired inside its own gym's scope by `expireIfDue`, which changes only a
- * membership still ACTIVE - so a sweep after downtime, two instances, or an
- * inline expiry at a sale never expire one twice. Ended
- * memberships closed their row and are never touched.
- */
 @Injectable()
 export class ExpirySweeper {
   private timer?: NodeJS.Timeout;
@@ -39,7 +31,6 @@ export class ExpirySweeper {
     clearInterval(this.timer);
   }
 
-  /** One pass. Never throws: a database outage waits for the next. */
   async sweep(): Promise<number> {
     if (this.running) return 0;
     this.running = true;
@@ -56,7 +47,6 @@ export class ExpirySweeper {
       for (const due of rows) {
         const done = await this.transaction.run(due.tenantId, async (em) => {
           const changed = await this.records.expireIfDue(em, due.tenantId, due.membershipId);
-          // Already expired or ended elsewhere: close its row. An ACTIVE one not yet past its end stays open, for readiness to see.
           if (!changed) {
             const m = await em.findOne(Membership, { select: { status: true }, where: { id: due.membershipId } });
             if (m && m.status !== 'ACTIVE') {

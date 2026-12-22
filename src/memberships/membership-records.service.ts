@@ -9,10 +9,6 @@ import { MembershipIncludedActivity } from './entities/membership-included-activ
 import { Membership } from './entities/membership.entity';
 import type { NewMembership } from './interfaces/new-membership.interface';
 
-/**
- * Writing and reading memberships inside a caller's transaction. Shared by
- * enrollment, renewal, the expiry sweeper and the staff reads.
- */
 @Injectable()
 export class MembershipRecords {
   constructor(private readonly outbox: OutboxService) {}
@@ -31,12 +27,10 @@ export class MembershipRecords {
       discountAmount: fromCents(m.sold.discountCents), finalPrice: fromCents(m.sold.finalCents),
       currency: m.sold.currency, startsAt: m.startsAt, endsAt: m.endsAt,
     });
-    // Authorized branches start as those the plan was offered at.
     const branchIds = [...new Set(t.offeredBranchIds)];
     if (branchIds.length) {
       await em.insert(MembershipBranch, branchIds.map((branchId) => ({ tenantId: m.tenantId, membershipId: id, branchId })));
     }
-    // The activities the plan includes in this sale's terms, frozen: a later plan change never reaches them (014 FR-032).
     const activityIds = [...new Set(t.includedActivityIds ?? [])];
     if (activityIds.length) {
       await em.insert(MembershipIncludedActivity, activityIds.map((activityId) => ({ tenantId: m.tenantId, membershipId: id, activityId })));
@@ -45,11 +39,6 @@ export class MembershipRecords {
     return id;
   }
 
-  /**
-   * Expires the membership if it is still ACTIVE and its end has passed: status,
-   * schedule row and a SYSTEM announcement in the caller's transaction. True when
-   * it expired it; a second caller finds it no longer ACTIVE and does nothing.
-   */
   async expireIfDue(em: EntityManager, tenantId: string, membershipId: string, now = new Date()): Promise<boolean> {
     const { raw } = await em
       .createQueryBuilder()
@@ -71,17 +60,12 @@ export class MembershipRecords {
     return true;
   }
 
-  /**
-   * The client's active membership, locked; one already past its end is expired
-   * here first, so it does not block a sale for up to a sweep.
-   */
   async lockActive(em: EntityManager, tenantId: string, clientId: string): Promise<Membership | undefined> {
     const active = await em.findOne(Membership, { where: { clientId, status: 'ACTIVE' }, lock: { mode: 'pessimistic_write' } });
     if (!active || (await this.expireIfDue(em, tenantId, active.id))) return undefined;
     return active;
   }
 
-  /** The client's most recent membership, the one a renewal follows. */
   async latestMembershipId(em: EntityManager, clientId: string): Promise<string | null> {
     const latest = await em.findOne(Membership, {
       select: { id: true },

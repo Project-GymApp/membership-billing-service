@@ -1,7 +1,6 @@
 import { Gym } from '../support/gym';
 import { RunningService } from '../support/service';
 
-/** The gym defines how it takes money. */
 describe('payment methods', () => {
   let service: RunningService;
   beforeAll(async () => (service = await RunningService.start()));

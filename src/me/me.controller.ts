@@ -7,7 +7,6 @@ import { MeService } from './me.service';
 
 type ClientRequest = Request & { client: ClientSession };
 
-/** The client portal's routes (013 contracts/client-api.md): a client session, never a staff one. */
 @Controller('api/v1/me')
 @UseGuards(ClientSessionGuard)
 export class MeController {

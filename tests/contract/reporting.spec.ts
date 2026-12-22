@@ -1,7 +1,6 @@
 import { Gym } from '../support/gym';
 import { RunningService } from '../support/service';
 
-/** The internal routes as Reporting calls them. */
 const ALL = 'from=2000-01-01T00:00:00Z&to=2100-01-01T00:00:00Z';
 
 describe('C14-C16', () => {

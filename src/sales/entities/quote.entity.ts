@@ -2,7 +2,6 @@ import { Column, Entity, PrimaryColumn } from 'typeorm';
 import { numericTransformer } from '../../database/numeric.transformer';
 import type { QuotedTerms } from '../interfaces/quoted-terms.interface';
 
-/** `quotes`: the figures shown when going to charge, held 30 minutes for one sale. Updated only to mark it used. */
 @Entity('quotes')
 export class Quote {
   @PrimaryColumn('uuid') id!: string;

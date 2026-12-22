@@ -10,7 +10,6 @@ import { PageDto } from './dto/page.dto';
 import { PeriodDto } from './dto/period.dto';
 import { RevenueDto } from './dto/revenue.dto';
 
-/** The internal API Reporting calls. */
 @Controller('internal/v1')
 export class BillingReportsController {
   constructor(private readonly reports: BillingReportsService) {}

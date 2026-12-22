@@ -19,11 +19,6 @@ import { membershipView } from './memberships.mapper';
 
 const notActive = () => ApiError.conflict('membership-not-active', 'Only an active membership can change');
 
-/**
- * Memberships as staff see and manage them. Every value shown is the
- * membership's own record; Catalog is never asked. Only an ACTIVE membership
- * can change, and only its authorized branches and whether it has ended.
- */
 @Injectable()
 export class MembershipsService {
   constructor(
@@ -33,7 +28,6 @@ export class MembershipsService {
     private readonly transaction: TenantTransaction,
   ) {}
 
-  /** The client's enrollment, active membership and full history, newest first. */
   forClient(s: Pick<Session, 'tenantId'>, clientId: string) {
     return this.transaction.run(s.tenantId, async (em) => {
       const e = await em.findOne(Enrollment, {
@@ -55,7 +49,6 @@ export class MembershipsService {
     return this.transaction.run(s.tenantId, async (em) => this.view(em, await find(em, id)));
   }
 
-  /** Active memberships ending in [from, to), optionally authorizing a branch. */
   ending(s: Session, q: EndingQueryDto) {
     const limit = q.limit ?? 50;
     const after = decodeCursor(q.cursor);
@@ -81,13 +74,11 @@ export class MembershipsService {
     });
   }
 
-  /** Any non-empty set of the gym's branches; new ones confirmed with Organization first. */
   async setBranches(s: Session, id: string, version: number, dto: SetBranchesDto): Promise<MembershipView> {
     const current = await this.get(s, id);
     if (current.version !== version) throw ApiError.preconditionFailed();
     if (current.status !== 'ACTIVE') throw notActive();
     const adding = dto.branchIds.filter((b) => !current.authorizedBranchIds.includes(b));
-    // Before the transaction, so no connection is held across a peer call; a branch since closed may stay or go, but not be added.
     for (const b of adding) await this.organization.activeBranch(b, s.token);
 
     return this.transaction.run(s.tenantId, async (em) => {
@@ -111,7 +102,6 @@ export class MembershipsService {
     });
   }
 
-  /** Ends an active membership now; price, charges and payment untouched; announced. */
   end(s: Session, id: string, version: number, dto: EndMembershipDto): Promise<MembershipView> {
     return this.transaction.run(s.tenantId, async (em) => {
       const row = await find(em, id, true);
@@ -137,7 +127,6 @@ export class MembershipsService {
   }
 }
 
-/** ACTIVE and not yet past its end: the sweeper may not have reached it. */
 const isActiveNow = (m: MembershipView) => m.status === 'ACTIVE' && Date.parse(m.endsAt) > Date.now();
 
 async function find(em: EntityManager, id: string, lock = false): Promise<Membership> {

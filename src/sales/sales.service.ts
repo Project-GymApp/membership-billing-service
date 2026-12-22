@@ -28,10 +28,8 @@ import { SaleFacts } from './sale-facts.service';
 import type { Stored } from './interfaces/stored-answer.interface';
 import { Quote } from './entities/quote.entity';
 
-/** How long a quote holds its figures (research R-417). */
 const QUOTE_HOLD_MS = 30 * 60 * 1000;
 
-/** A renewal charge's `terms`: the sale as confirmed when it was raised. */
 interface HeldTerms extends SoldTerms {
   readonly staffId: string;
 }
@@ -42,14 +40,6 @@ const UNIQUE: Record<string, () => ApiError> = {
   charges_one_pending: () => ApiError.conflict('renewal-pending', 'The client already has a renewal waiting to be paid'),
 };
 
-/**
- * Selling. A sale cites a quote and records exactly its figures (R-417). Every
- * external fact is fetched first, in parallel; then one transaction locks and
- * uses the quote and writes everything the sale is - or, on any failure,
- * nothing. The races two receptionists can run are settled by the quote's row
- * lock and the database's constraints, mapped here to the reason the
- * receptionist needs.
- */
 @Injectable()
 export class SalesService {
   constructor(
@@ -61,12 +51,10 @@ export class SalesService {
     private readonly transaction: TenantTransaction,
   ) {}
 
-  /** The figures while the sale is chosen; records nothing. */
   async preview(session: Session, dto: QuoteDto): Promise<Figures> {
     return figures(dto.kind, await this.facts.forSale(session, dto));
   }
 
-  /** Going to charge: the same figures, recorded and held for 30 minutes for one sale. */
   async quote(session: Session, dto: QuoteDto): Promise<{ quoteId: string; expiresAt: string } & Figures> {
     const facts = await this.facts.forSale(session, dto);
     const fig = figures(dto.kind, facts);
@@ -89,7 +77,6 @@ export class SalesService {
     if (stored) return stored;
 
     const quote = await this.quoted(session, dto.quoteId, 'ENROLLMENT', dto.amount);
-    // Still sold there: Catalog asked without the code - the price and promotion are the quote's.
     const { config } = await this.facts.forSale(session, { clientId: quote.clientId, branchId: quote.branchId, planId: quote.planId });
     const now = new Date();
     const sold = soldFrom(quote);
@@ -145,7 +132,6 @@ export class SalesService {
     if (stored) return stored;
 
     const quote = await this.quoted(session, dto.quoteId, 'RENEWAL', dto.payNow?.amount);
-    // Still sold there: Catalog asked without the code - the price and promotion are the quote's.
     const { config } = await this.facts.forSale(session, { clientId: quote.clientId, branchId: quote.branchId, planId: quote.planId });
     const now = new Date();
     const sold = soldFrom(quote);
@@ -196,7 +182,6 @@ export class SalesService {
     });
   }
 
-  /** Pays pending renewal charges; each becomes its membership now, from the terms it holds. */
   async pay(session: Session, dto: PayDto, key: string): Promise<Stored> {
     const req = this.request(session, key, 'POST /api/v1/payments', dto);
     const stored = await this.idempotency.lookup(req);
@@ -250,12 +235,6 @@ export class SalesService {
     });
   }
 
-  /**
-   * The cited quote, read before any outbound call so the sale knows what it
-   * sells, and refused early when it cannot serve. Whether it was used is
-   * judged only under its lock: a retry under the same key must reach the
-   * first answer, not "used" by itself.
-   */
   private async quoted(session: Session, quoteId: string, kind: Quote['kind'], amount: number | undefined): Promise<Quote> {
     const quote = await this.transaction.run(session.tenantId, (em) => em.findOneBy(Quote, { id: quoteId }));
     if (!quote) throw ApiError.notFound();
@@ -267,7 +246,6 @@ export class SalesService {
     return { tenantId: session.tenantId, key, hash: requestHash(route, body) };
   }
 
-  /** One transaction: claim the key, do the work, store the answer. A constraint's refusal becomes its reason. */
   private async sale(kind: 'enrollment' | 'renewal' | 'payment', req: IdempotentRequest, work: (em: EntityManager) => Promise<unknown>): Promise<Stored> {
     try {
       const result = await this.transaction.run(req.tenantId, async (em) => {
@@ -288,7 +266,6 @@ export class SalesService {
     }
   }
 
-  /** A renewal is paid only when the client holds no active membership. */
   private async refuseWhileActive(em: EntityManager, tenantId: string, clientId: string): Promise<void> {
     const active = await this.records.lockActive(em, tenantId, clientId);
     if (active) {
@@ -329,7 +306,6 @@ function figures(kind: 'ENROLLMENT' | 'RENEWAL', { terms, config }: Facts): Figu
   };
 }
 
-/** Locks the quote, refuses it if it cannot serve this sale, and marks it used by `usedById`. */
 async function useQuote(em: EntityManager, quoteId: string, kind: Quote['kind'], amount: number | undefined, usedById: string): Promise<void> {
   const quote = await em.findOne(Quote, { where: { id: quoteId }, lock: { mode: 'pessimistic_write' } });
   if (!quote) throw ApiError.notFound();
@@ -341,13 +317,11 @@ function refuseQuote(quote: Quote, kind: Quote['kind'], amount: number | undefin
   if (quote.kind !== kind) throw ApiError.unprocessable('quote-mismatch', 'The quote is for another kind of sale');
   if (quote.usedAt) throw ApiError.conflict('quote-used', 'The quote was already used by another sale');
   if (quote.expiresAt.getTime() <= Date.now()) throw ApiError.conflict('quote-expired', 'The quote has expired; quote again');
-  // The amount taken is the quote's total; anything else is a client defect, not a price change.
   if (amount !== undefined && toCents(amount) !== toCents(quote.total)) {
     throw ApiError.unprocessable('amount-mismatch', 'The amount is not the quote\'s total');
   }
 }
 
-/** What the quote fixed, as the sale records it. */
 function soldFrom(quote: Quote): SoldTerms {
   const t = quote.terms;
   return {
@@ -372,8 +346,6 @@ async function insertPayment(
   if (method?.status !== 'ACTIVE') {
     throw ApiError.unprocessable('payment-method-not-active', 'The payment method does not exist in this gym or is not active');
   }
-  // Gapless per gym: the counter rolls back with the payment. Hand-written because
-  // the increment must read the row's own value in the same statement as the upsert.
   const counter = await em.query<{ last_number: number }[]>(
     `INSERT INTO receipt_counters (tenant_id, last_number) VALUES ($1, 1)
      ON CONFLICT (tenant_id) DO UPDATE SET last_number = receipt_counters.last_number + 1 RETURNING last_number`,

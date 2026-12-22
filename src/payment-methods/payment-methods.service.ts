@@ -12,7 +12,6 @@ import type { UpdatePaymentMethodDto } from './dto/update-payment-method.dto';
 import { PaymentMethod } from './entities/payment-method.entity';
 import type { PaymentMethodView } from './interfaces/payment-method-view.interface';
 
-/** The table checks `name_key = lower(btrim(name))`, so the key is computed by the same functions. */
 const NAME_KEY = 'lower(btrim(CAST(:name AS text)))';
 
 const view = (m: PaymentMethod): PaymentMethodView => ({
@@ -26,10 +25,6 @@ const view = (m: PaymentMethod): PaymentMethodView => ({
 
 const nameTaken = () => ApiError.conflict('name-taken', 'This gym already has a payment method with that name');
 
-/**
- * The gym's payment methods. Never deleted: deactivated, and past payments
- * keep naming theirs.
- */
 @Injectable()
 export class PaymentMethodsService {
   constructor(private readonly transaction: TenantTransaction) {}
@@ -88,7 +83,6 @@ export class PaymentMethodsService {
     );
   }
 
-  /** Idempotent: setting the status it already has changes nothing. */
   setStatus(s: Session, id: string, version: number, status: 'ACTIVE' | 'INACTIVE'): Promise<PaymentMethodView> {
     return this.transaction.run(s.tenantId, async (em) => {
       const row = await find(em, id, true);

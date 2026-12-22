@@ -1,9 +1,5 @@
 const tseslint = require('typescript-eslint');
 
-/**
- * What this service must never have, enforced where it can be. The rest -
- * how the database is reached - is tests/architecture.
- */
 const FORBIDDEN_IN_SRC = [
   {
     name: 'pg',
@@ -26,7 +22,6 @@ module.exports = tseslint.config(
     rules: { 'no-restricted-imports': ['error', { paths: FORBIDDEN_IN_SRC }] },
   },
   {
-    // The single permitted exception, declared last so it wins.
     files: ['src/database/**/*.ts'],
     rules: {
       'no-restricted-imports': ['error', { paths: FORBIDDEN_IN_SRC.filter((p) => p.name !== 'pg') }],

@@ -1,10 +1,6 @@
 import { Column, Entity, PrimaryColumn } from 'typeorm';
 import { numericTransformer } from '../../database/numeric.transformer';
 
-/**
- * `memberships`: the sale's terms copied in and never refreshed. At most one
- * ACTIVE per client, held by `memberships_one_active`.
- */
 @Entity('memberships')
 export class Membership {
   @PrimaryColumn('uuid') id!: string;

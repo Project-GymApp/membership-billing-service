@@ -5,11 +5,6 @@ import { appUrl, ownerUrl } from './db';
 import { FakeDependencies } from './dependencies';
 import { TestIssuer } from './tokens';
 
-/**
- * One running instance with its own Auth stand-in (key set, token endpoint and
- * this service's key pair) and stand-ins for People, Organization and Catalog,
- * plus helpers to call it as a staff member or with a service token.
- */
 export class RunningService {
   private constructor(
     readonly core: INestApplicationContext,
@@ -48,7 +43,6 @@ export class RunningService {
     return (await this.listeners.management.getUrl()).replace('[::1]', '127.0.0.1');
   }
 
-  /** A JSON call with `token` as bearer; returns status, parsed body and the ETag. */
   async call(method: string, path: string, token?: string, body?: unknown, headers: Record<string, string> = {}) {
     const res = await fetch(`${this.base}${path}`, {
       method,

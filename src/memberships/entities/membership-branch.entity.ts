@@ -1,6 +1,5 @@
 import { Column, Entity, PrimaryColumn } from 'typeorm';
 
-/** `membership_branches`: a branch a membership authorizes; removed by deactivating, never deleting. */
 @Entity('membership_branches')
 export class MembershipBranch {
   @PrimaryColumn('uuid') membershipId!: string;

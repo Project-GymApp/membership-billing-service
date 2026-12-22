@@ -7,11 +7,6 @@ import type { Eligibility } from './interfaces/eligibility.interface';
 
 const NONE: Eligibility = { active: false, membershipId: null, endDate: null, authorizedBranchIds: [], includedActivityIds: [] };
 
-/**
- * C33 for Scheduling: the client's active membership - its own authorized
- * branches and included activities, never Catalog's current ones. No active
- * membership, or a client unknown to this gym, is `active: false`, not 404.
- */
 @Injectable()
 export class EligibilityService {
   constructor(private readonly transaction: TenantTransaction) {}

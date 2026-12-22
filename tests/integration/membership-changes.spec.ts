@@ -2,7 +2,6 @@ import { asOwner, outbox } from '../support/db';
 import { Gym } from '../support/gym';
 import { RunningService } from '../support/service';
 
-/** Staff manage access and end a membership. */
 describe('changing a membership', () => {
   let service: RunningService;
   beforeAll(async () => (service = await RunningService.start()));
@@ -23,17 +22,14 @@ describe('changing a membership', () => {
       const res = await setBranches(gym, sold.membershipId, [sur]);
       expect(res.status).toBe(200);
       expect(res.body.authorizedBranchIds).toEqual([sur]);
-      // Only the added branch was confirmed, with the staff session forwarded.
       const c5 = service.deps.seen.filter((s) => s.dependency === 'organization');
       expect(c5.map((s) => s.path)).toEqual([`/internal/v1/branches/${sur}`]);
       expect(c5[0].headers.authorization).toBe(`Bearer ${gym.token}`);
       expect(service.deps.plans.get(gym.planId)!.offeredBranchIds).toEqual([gym.branchId]);
-      // Switched off, never deleted.
       expect(await asOwner('SELECT branch_id, active FROM membership_branches WHERE membership_id = $1 ORDER BY active', [sold.membershipId]))
         .toEqual([{ branch_id: gym.branchId, active: false }, { branch_id: sur, active: true }]);
       const [m] = await asOwner<{ branches_changed_by_staff_id: string }>('SELECT branches_changed_by_staff_id FROM memberships WHERE id = $1', [sold.membershipId]);
       expect(m.branches_changed_by_staff_id).toBe(gym.staffId);
-      // Back again: the old row is switched on.
       expect((await setBranches(gym, sold.membershipId, [gym.branchId, sur])).body.authorizedBranchIds.sort()).toEqual([gym.branchId, sur].sort());
     });
 

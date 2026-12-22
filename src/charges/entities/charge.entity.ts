@@ -1,7 +1,6 @@
 import { Column, Entity, PrimaryColumn } from 'typeorm';
 import { numericTransformer } from '../../database/numeric.transformer';
 
-/** `charges`: only a renewal is ever unpaid, and at most one per client, held by `charges_one_pending`. */
 @Entity('charges')
 export class Charge {
   @PrimaryColumn('uuid') id!: string;

@@ -1,4 +1,3 @@
-/** A membership as staff see it: its own record, never Catalog's current terms. */
 export interface MembershipView {
   readonly membershipId: string;
   readonly clientId: string;

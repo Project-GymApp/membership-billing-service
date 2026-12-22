@@ -7,7 +7,6 @@ import { readAs } from './http';
 import { PeerCaller } from './peer-caller.service';
 import { ServiceTokenClient } from './service-token.client';
 
-/** People's client and staff summaries, with this service's own token. */
 @Injectable()
 export class PeopleClient {
   constructor(
@@ -16,7 +15,6 @@ export class PeopleClient {
     private readonly config: ConfigService<AppConfig, true>,
   ) {}
 
-  /** The client exists in this gym and is active, else `422 client-not-active`. Returns the display name. */
   async activeClient(tenantId: string, clientId: string): Promise<{ displayName: string | null }> {
     const a = await this.summary(tenantId, 'clients', clientId);
     const client = a.status === 200 ? readAs(PersonSummaryDto, a.body) : undefined;
@@ -26,7 +24,6 @@ export class PeopleClient {
     return { displayName: client.displayName ?? null };
   }
 
-  /** A client's or staff member's name for a receipt, or null if People cannot say. Never throws. */
   async personName(tenantId: string, kind: 'clients' | 'staff', id: string): Promise<string | null> {
     try {
       const a = await this.summary(tenantId, kind, id);

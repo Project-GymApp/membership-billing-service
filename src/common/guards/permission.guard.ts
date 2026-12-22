@@ -4,7 +4,6 @@ import { PERMISSION } from '../decorators/requires-permission.decorator';
 import { ApiError } from '../errors/api-error';
 import type { AuthenticatedRequest } from '../interfaces/session.interface';
 
-/** The session holds any of the route's permissions, else 403. Runs after SessionGuard. */
 @Injectable()
 export class PermissionGuard implements CanActivate {
   constructor(private readonly reflector: Reflector) {}

@@ -9,7 +9,6 @@ import { SetBranchesDto } from './dto/set-branches.dto';
 import type { MembershipView } from './interfaces/membership-view.interface';
 import { MembershipsService } from './memberships.service';
 
-/** Memberships on the staff API. */
 @Controller('api/v1')
 export class MembershipsController {
   constructor(private readonly memberships: MembershipsService) {}

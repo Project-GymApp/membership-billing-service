@@ -9,7 +9,6 @@ import type { PurchasableTerms } from './interfaces/purchasable-terms.interface'
 import { PeerCaller } from './peer-caller.service';
 import { ServiceTokenClient } from './service-token.client';
 
-/** Catalog's sale terms and a branch's offer, with this service's own token. */
 @Injectable()
 export class CatalogClient {
   constructor(
@@ -18,12 +17,10 @@ export class CatalogClient {
     private readonly config: ConfigService<AppConfig, true>,
   ) {}
 
-  /** The plan's terms at `branchId`, now, with the client's code. Refusals pass through with Catalog's reason. */
   async terms(tenantId: string, planId: string, branchId: string, code: string | undefined, at: Date): Promise<PurchasableTerms> {
     const qs = new URLSearchParams({ branchId, at: at.toISOString(), ...(code ? { code } : {}) });
     const a = await this.get(tenantId, `/internal/v1/plans/${encodeURIComponent(planId)}/purchasable-terms?${qs}`);
     if (a.status === 200) {
-      // Terms that cannot be read are Catalog failing.
       const terms = readAs(PurchasableTermsDto, a.body);
       if (!terms) throw ApiError.dependencyUnavailable();
       return terms;
@@ -36,7 +33,6 @@ export class CatalogClient {
     throw ApiError.dependencyUnavailable();
   }
 
-  /** A branch's offer, passed through for the sale form. */
   async branchPlans(tenantId: string, branchId: string, query: string): Promise<Record<string, unknown>> {
     const a = await this.get(tenantId, `/internal/v1/branches/${encodeURIComponent(branchId)}/plans${query}`);
     if (a.status !== 200) throw ApiError.dependencyUnavailable();

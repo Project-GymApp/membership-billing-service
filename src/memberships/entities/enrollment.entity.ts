@@ -1,7 +1,6 @@
 import { Column, Entity, PrimaryColumn } from 'typeorm';
 import { numericTransformer } from '../../database/numeric.transformer';
 
-/** `enrollments`: at most one per client in a gym, held by `enrollments_one_per_client`. */
 @Entity('enrollments')
 export class Enrollment {
   @PrimaryColumn('uuid') id!: string;

@@ -3,7 +3,6 @@ import { HealthCheck, HealthCheckService, type HealthCheckResult } from '@nestjs
 import { Metrics } from '../observability/metrics';
 import { DatabaseHealthIndicator } from './database-health.indicator';
 
-/** Liveness, readiness and metrics on the management port. */
 @Controller()
 export class HealthController {
   constructor(

@@ -9,7 +9,6 @@ import { UpdatePaymentMethodDto } from './dto/update-payment-method.dto';
 import type { PaymentMethodView } from './interfaces/payment-method-view.interface';
 import { PaymentMethodsService } from './payment-methods.service';
 
-/** Payment methods on the staff API. */
 @Controller('api/v1/payment-methods')
 export class PaymentMethodsController {
   constructor(private readonly methods: PaymentMethodsService) {}

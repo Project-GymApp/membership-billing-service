@@ -3,7 +3,6 @@ import { RequiresServiceScope } from '../common/decorators/requires-service-scop
 import type { ServiceRequest } from '../common/interfaces/service-request.interface';
 import { EligibilityService } from './eligibility.service';
 
-/** C33: Scheduling asks what a client may book. The gym comes in `X-Virtue-Tenant-Id`. */
 @Controller('internal/v1')
 export class EligibilityController {
   constructor(private readonly eligibility: EligibilityService) {}

@@ -1,10 +1,5 @@
 import { type AddressInfo, type Server, type Socket, createConnection, createServer } from 'node:net';
 
-/**
- * A TCP proxy a test can unplug: `down()` drops every connection and refuses
- * new ones, `up()` restores the same port. How an outage of PostgreSQL or the
- * broker is staged without stopping the shared test containers.
- */
 export class Proxy {
   private server?: Server;
   private readonly sockets = new Set<Socket>();
@@ -15,13 +10,11 @@ export class Proxy {
     private readonly targetPort: number,
   ) {}
 
-  /** A proxy to the host and port of `url`. */
   static for(url: string): Proxy {
     const u = new URL(url);
     return new Proxy(u.hostname, Number(u.port));
   }
 
-  /** `url` rewritten to go through this proxy. */
   rewrite(url: string): string {
     const u = new URL(url);
     u.hostname = '127.0.0.1';

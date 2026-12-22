@@ -1,10 +1,6 @@
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, relative, sep } from 'node:path';
 
-/**
- * Outside src/database/ nothing can reach the database except through the
- * EntityManager that TenantTransaction hands to a unit of work.
- */
 const SRC = join(__dirname, '..', '..', 'src');
 
 function files(dir: string): string[] {
@@ -18,7 +14,6 @@ const all = files(SRC).map((p) => ({ path: relative(SRC, p).split(sep).join('/')
 const outside = all.filter((f) => !f.path.startsWith('database/'));
 const named = (re: RegExp, set = outside) => set.filter((f) => re.test(f.text)).map((f) => f.path).sort();
 
-/** Files allowed to write SQL by hand, each call commented with why. */
 const RAW_SQL: string[] = [
   'billing-reports/billing-reports.service.ts',
   'health/database-health.indicator.ts',

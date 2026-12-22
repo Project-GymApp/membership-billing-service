@@ -1,4 +1,3 @@
-/** An amount in whole cents. */
 export type Cents = number;
 
 export interface Promotion {

@@ -1,6 +1,5 @@
 import { Column, Entity, PrimaryColumn } from 'typeorm';
 
-/** `payment_methods`. `nameKey` is `lower(btrim(name))`, enforced by the table. */
 @Entity('payment_methods')
 export class PaymentMethod {
   @PrimaryColumn('uuid') id!: string;

@@ -1,10 +1,9 @@
 import { addDuration, membershipEnd } from '../../src/pricing/duration';
 
-const BOGOTA = 'America/Bogota'; // UTC-5, no DST
+const BOGOTA = 'America/Bogota';
 
 describe('membership end (research R-408)', () => {
   it('ends at midnight of the same day one month on: last day is the day before', () => {
-    // Jan 15 10:00 in Bogota
     const end = membershipEnd(new Date('2027-01-15T15:00:00Z'), 1, 'MONTH', BOGOTA);
     expect(end.toISOString()).toBe('2027-02-15T05:00:00.000Z');
   });
@@ -29,12 +28,10 @@ describe('membership end (research R-408)', () => {
   });
 
   it('uses the local date, not the UTC one', () => {
-    // 23:30 on Jan 15 in Bogota is already Jan 16 in UTC.
     expect(membershipEnd(new Date('2027-01-16T04:30:00Z'), 1, 'DAY', BOGOTA).toISOString()).toBe('2027-01-16T05:00:00.000Z');
   });
 
   it('lands on local midnight across a daylight-saving change', () => {
-    // Madrid moves to UTC+2 on 2027-03-28.
     const end = membershipEnd(new Date('2027-03-20T10:00:00Z'), 2, 'WEEK', 'Europe/Madrid');
     expect(end.toISOString()).toBe('2027-04-02T22:00:00.000Z');
   });

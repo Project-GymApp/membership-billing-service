@@ -1,6 +1,5 @@
 import { Client } from 'pg';
 
-/** Password migration 001 gives `billing_app` in tests. Never a real one. */
 export const TEST_APP_PASSWORD = 'app_password_for_tests_only';
 
 export function appUrlFrom(ownerUrl: string): string {
@@ -39,10 +38,6 @@ export async function inTenant<T>(client: Client, tenantId: string | null, work:
   }
 }
 
-/**
- * Runs `sql` as the owner, filtered explicitly - the test owner may be a
- * superuser, which RLS never binds. Isolation itself is proven as billing_app.
- */
 export async function asOwner<R extends Record<string, unknown>>(sql: string, values: unknown[] = []): Promise<R[]> {
   const owner = await rawClient(ownerUrl());
   try {
@@ -52,7 +47,6 @@ export async function asOwner<R extends Record<string, unknown>>(sql: string, va
   }
 }
 
-/** The envelopes this service wrote to its outbox for `tenantId`, oldest first. */
 export async function outbox(tenantId: string): Promise<Array<Record<string, unknown> & { eventType: string; payload: Record<string, unknown> }>> {
   const rows = await asOwner<{ payload: Record<string, unknown> & { eventType: string; payload: Record<string, unknown> } }>(
     'SELECT payload FROM outbox WHERE tenant_id = $1 ORDER BY occurred_at, id', [tenantId]);

@@ -8,7 +8,6 @@ describe('renewals', () => {
   beforeAll(async () => (service = await RunningService.start()));
   afterAll(() => service.stop());
 
-  /** Moves a membership's end into the past, as if its month had run out (not yet swept). */
   const runOut = (membershipId: string) =>
     asOwner(`UPDATE memberships SET starts_at = now() - interval '31 days', ends_at = now() - interval '1 second' WHERE id = $1`, [membershipId]);
   const end = async (gym: Gym, membershipId: string) => {

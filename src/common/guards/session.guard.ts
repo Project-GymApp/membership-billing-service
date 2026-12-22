@@ -7,12 +7,6 @@ import { Keys } from '../../security/keys.service';
 import { ApiError } from '../errors/api-error';
 import type { Session } from '../interfaces/session.interface';
 
-/**
- * Staff sessions. The gym comes from the verified token's
- * `tenant` claim and nowhere else. A token carrying `token_use` is a service
- * token, never a session, and is refused.
- */
-
 @Injectable()
 export class SessionGuard implements CanActivate {
   constructor(private readonly keys: Keys) {}

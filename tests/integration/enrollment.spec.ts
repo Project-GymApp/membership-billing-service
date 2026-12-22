@@ -2,7 +2,6 @@ import { asOwner, outbox } from '../support/db';
 import { Gym } from '../support/gym';
 import { RunningService } from '../support/service';
 
-/** A receptionist enrolls a new client in one step. */
 describe('enrollment', () => {
   let service: RunningService;
   beforeAll(async () => (service = await RunningService.start()));
@@ -32,7 +31,6 @@ describe('enrollment', () => {
       promotion: { code: 'ESTUDIANTES', discountType: 'PERCENTAGE', discountValue: 20 },
     });
     expect(view.authorizedBranchIds.sort()).toEqual([gym.branchId, other].sort());
-    // Midnight in Bogota, one month on.
     expect(new Date(view.endsAt).getUTCHours()).toBe(5);
 
     const charges = await asOwner<{ origin: string; amount: string; status: string; payment_id: string }>(
@@ -134,7 +132,7 @@ describe('enrollment', () => {
   it('numbers receipts per gym, from 1, with no gap after a refused sale', async () => {
     const gym = await Gym.ready(service);
     await gym.enrolled();
-    await gym.enroll(sale(gym, gym.client(), { amount: 1 })); // refused
+    await gym.enroll(sale(gym, gym.client(), { amount: 1 }));
     const third = await gym.enrolled();
     expect(third.receiptNumber).toBe(2);
     const other = await Gym.ready(service);

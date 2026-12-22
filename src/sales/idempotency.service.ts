@@ -13,7 +13,6 @@ export function requireKey(header: string | undefined): string {
   return key;
 }
 
-/** SHA-256 of the route and the body with keys sorted, so field order does not matter. */
 export function requestHash(route: string, body: unknown): string {
   return createHash('sha256').update(`${route}\n${canonical(body)}`).digest('hex');
 }
@@ -27,23 +26,14 @@ function canonical(v: unknown): string {
   return JSON.stringify(v ?? null);
 }
 
-/**
- * Idempotency-Key. The key is claimed as the first statement of the sale's
- * transaction: a concurrent duplicate waits on the primary key until the first
- * commits, then reads its answer. A refused or rolled-back sale stores nothing,
- * so a retry is judged afresh. The same key with another request is
- * `409 idempotency-key-reused`.
- */
 @Injectable()
 export class IdempotencyService {
   constructor(private readonly transaction: TenantTransaction) {}
 
-  /** Before any outbound call: a key already answered returns its answer at once. */
   async lookup(req: IdempotentRequest): Promise<Stored | undefined> {
     return this.transaction.run(req.tenantId, (em) => this.read(em, req));
   }
 
-  /** First in the transaction. Undefined: this request owns the key and proceeds. */
   async claim(em: EntityManager, req: IdempotentRequest): Promise<Stored | undefined> {
     const { raw } = await em
       .createQueryBuilder()

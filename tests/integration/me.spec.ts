@@ -2,10 +2,6 @@ import { randomUUID } from 'node:crypto';
 import { Gym } from '../support/gym';
 import { RunningService } from '../support/service';
 
-/**
- * 013 US2/US3: a client sees their own membership, charges and payments with
- * the figures staff see (SC-007), and nobody else's (FR-040, FR-041).
- */
 describe('client portal: /api/v1/me', () => {
   let service: RunningService;
   beforeAll(async () => (service = await RunningService.start()));

@@ -50,8 +50,8 @@ whose first statement fixes the gym (`set_config('virtue.tenant_id', ..., true)`
 security sees exactly one gym; `system(em => ...)` fixes none and is used only by the relay, the expiry
 sweeper and readiness. Repositories and query builders come only from that `em`; nothing injects a
 repository or touches `DataSource` outside `src/database/` (`tests/architecture/db-access.spec.ts`).
-Writes are explicit `insert`/`update`, never `save()`. Hand-written SQL remains in three places, each
-commented: readiness's checks, the receipt counter's upsert in sales, and the report queries that
+Writes are explicit `insert`/`update`, never `save()`. Hand-written SQL remains in three places:
+readiness's checks, the receipt counter's upsert in sales, and the report queries that
 derive a payment's branch of sale or aggregate.
 
 The data source starts in the background: the service answers `/health/live` with its database down and
@@ -76,6 +76,20 @@ its SQL file from `sql/` unchanged; history is TypeORM's `migrations` table.
    `422 quote-mismatch`; an amount other than its total is `422 amount-mismatch`.
    `POST /api/v1/quotes/preview` gives the figures while choosing and records nothing.
 6. **A renewal paid while the current membership is active** (Clarification Q1).
+
+## Reasons the code does not show
+
+The code carries no comments (constitution, Principle X). What a change here could break without noticing:
+
+- **`If-Match` is required on changes.** A read returns the row's version as an `ETag`; a change without it is `428`, so nobody overwrites a change they have not seen.
+- **Service tokens fail closed.** One token is cached per audience and renewed a minute early; concurrent callers share one request. With Auth down the cached token is used until it expires, then outbound calls answer `503`.
+- **Logs keep an allowlist of fields.** Anything not on the list is dropped, and the logger is given identifiers, never an event. A failed health check or a wrong setting is reported without its value: a driver error can name hosts and roles.
+- **The idempotency key is claimed as the sale's first statement.** A concurrent duplicate waits for the first to commit and reads its answer; a refused sale stores nothing, so a retry is judged afresh.
+- **Whether a quote was used is judged only under its lock.** A retry with the same key must reach the first answer, not "used" by itself.
+- **Receipt numbers have no gaps.** The counter rolls back with the payment, so the increment is one hand-written upsert.
+- **Expiry changes only a membership still active.** A sweep after downtime, two instances or an expiry during a sale never expire one twice.
+- **Local time is converted in two passes** (`src/pricing/duration.ts`): the offset at the first guess may differ from the one at the wall time.
+- **Known limits:** branch names are read for the first 200 branches; a client's own memberships are returned without paging.
 
 ## Local development
 

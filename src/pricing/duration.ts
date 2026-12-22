@@ -1,14 +1,6 @@
 import type { DurationUnit } from './interfaces/duration-unit.interface';
 import type { LocalDate } from './interfaces/local-date.interface';
 
-/**
- * When a membership ends: midnight, in the gym's
- * timezone, of the local start date plus the duration - an exclusive end, so
- * the day before is the last day. When that day does not exist in the target
- * month (January 31 + 1 month), the end is the first day of the following
- * month, so the last day is that month's last. Computed once at the sale and
- * stored as an instant; a later timezone change rewrites nothing.
- */
 export function membershipEnd(start: Date, value: number, unit: DurationUnit, timeZone: string): Date {
   return midnightIn(addDuration(localDate(start, timeZone), value, unit), timeZone);
 }
@@ -24,7 +16,6 @@ export function addDuration(date: LocalDate, value: number, unit: DurationUnit):
   const m = (months % 12) + 1;
   const last = new Date(Date.UTC(y, m, 0)).getUTCDate();
   if (date.d <= last) return { y, m, d: date.d };
-  // The day does not exist in that month: the first of the next one.
   return m === 12 ? { y: y + 1, m: 1, d: 1 } : { y, m: m + 1, d: 1 };
 }
 
@@ -34,16 +25,13 @@ export function localDate(instant: Date, timeZone: string): LocalDate {
   return { y: get('year'), m: get('month'), d: get('day') };
 }
 
-/** The instant of 00:00 on `date` in `timeZone`; on a DST gap, the first instant after it. */
 export function midnightIn(date: LocalDate, timeZone: string): Date {
   const wall = Date.UTC(date.y, date.m - 1, date.d);
   let guess = wall - offsetMs(new Date(wall), timeZone);
-  // Twice: the offset at the guess may differ from the offset at wall time.
   guess = wall - offsetMs(new Date(guess), timeZone);
   return new Date(guess);
 }
 
-/** The zone's offset from UTC at `instant`, in milliseconds. */
 function offsetMs(instant: Date, timeZone: string): number {
   const parts = new Intl.DateTimeFormat('en-US', {
     timeZone,

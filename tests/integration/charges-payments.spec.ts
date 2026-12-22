@@ -3,7 +3,6 @@ import { Gym } from '../support/gym';
 import { RunningService } from '../support/service';
 import { settle } from '../support/wait';
 
-/** Staff see what is owed and what was paid. */
 describe('charges and payments', () => {
   let service: RunningService;
   beforeAll(async () => (service = await RunningService.start()));
@@ -25,7 +24,6 @@ describe('charges and payments', () => {
     expect(list.body.items[1].overdue).toBe(false);
     const onlyOverdue = await gym.call('GET', '/api/v1/charges?overdueOnly=true');
     expect(onlyOverdue.body.items.map((c: { chargeId: string }) => c.chargeId)).toEqual([overdue.chargeId]);
-    // Overdue is not stored and triggers nothing.
     const [row] = await asOwner<{ status: string }>('SELECT status FROM charges WHERE id = $1', [overdue.chargeId]);
     expect(row.status).toBe('PENDING');
     expect((await gym.call('GET', `/api/v1/memberships/${overdue.membershipId}`)).body.status).toBe('ACTIVE');

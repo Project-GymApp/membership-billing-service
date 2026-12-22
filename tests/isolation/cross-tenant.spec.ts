@@ -2,11 +2,6 @@ import { randomUUID } from 'node:crypto';
 import { Gym } from '../support/gym';
 import { RunningService } from '../support/service';
 
-/**
- * As gym A, every route against gym B's
- * records answers exactly as for identifiers that never existed, and gym A's
- * lists and totals contain nothing of gym B.
- */
 describe('cross-tenant (US8)', () => {
   let service: RunningService;
   let a: Gym;
@@ -63,7 +58,7 @@ describe('cross-tenant (US8)', () => {
 
   it('paying gym B\'s charge as gym A is unknown, and selling to gym B\'s client is refused', async () => {
     const pay = await a.pay({ clientId: sold.clientId, chargeIds: [chargeB], paymentMethodId: a.methodId, amount: 120000 });
-    expect(pay.status).toBe(422); // gym B's client is not a client of gym A
+    expect(pay.status).toBe(422);
     const enroll = await a.enroll({ clientId: sold.clientId, branchId: a.branchId, planId: a.planId, paymentMethodId: a.methodId, amount: 170000 });
     expect([enroll.status, enroll.body.type]).toEqual([422, expect.stringMatching(/client-not-active$/)]);
     const ownClient = (await a.enrolled()).clientId;
@@ -81,7 +76,7 @@ describe('cross-tenant (US8)', () => {
     const text = JSON.stringify(lists.map((l) => l.body));
     for (const id of [sold.clientId, sold.membershipId, sold.paymentId, chargeB, b.methodId]) expect(text).not.toContain(id);
     const revenue = await a.internal('/internal/v1/revenue/summary?from=2000-01-01T00:00:00Z&to=2100-01-01T00:00:00Z');
-    expect(revenue.body.total).toBe(170000 * 2); // gym A's two enrollments only
+    expect(revenue.body.total).toBe(170000 * 2);
   });
 
   it('C14-C16 under gym A\'s header answer nothing of gym B', async () => {

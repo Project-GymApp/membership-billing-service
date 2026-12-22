@@ -3,13 +3,6 @@ import { RabbitMQContainer } from '@testcontainers/rabbitmq';
 import { migrate } from '../src/database/migrate';
 import { TEST_APP_PASSWORD, appUrlFrom } from './support/db';
 
-/**
- * Starts PostgreSQL and RabbitMQ once for the whole run, then migrates.
- *
- * TEST_DB_URL (owner role) and TEST_AMQP_URL skip the containers: Testcontainers
- * cannot negotiate with Docker Desktop on Windows.
- * What is under test is PostgreSQL's and RabbitMQ's behaviour, not Testcontainers'.
- */
 export default async function globalSetup(): Promise<void> {
   const holder = globalThis as { __containers?: Array<{ stop(): Promise<unknown> }> };
   holder.__containers = [];

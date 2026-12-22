@@ -2,13 +2,6 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { MigrationInterface, QueryRunner } from 'typeorm';
 
-/**
- * The schema, as TypeORM migrations. Each wraps one SQL file
- * from `sql/`, run verbatim by the owner role: roles, grants and row-level
- * security policies cannot be expressed as entities. Forward only.
- *
- * TypeORM orders migrations by the 13-digit number ending each name.
- */
 type MigrationClass = new () => MigrationInterface;
 
 function sqlMigration(name: string, file: string, prepare?: (qr: QueryRunner) => Promise<unknown>): MigrationClass {
@@ -26,10 +19,6 @@ function sqlMigration(name: string, file: string, prepare?: (qr: QueryRunner) =>
   };
 }
 
-/**
- * `appPassword` is the application role's password. Migration 001 receives it
- * as a transaction-local setting, bound as a parameter - never spliced into SQL.
- */
 export function migrations(appPassword: string): MigrationClass[] {
   return [
     sqlMigration('RolesAndGrants0000000000001', '001_roles_and_grants.sql', (qr) =>

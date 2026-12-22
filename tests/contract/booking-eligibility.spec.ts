@@ -3,7 +3,6 @@ import { asOwner } from '../support/db';
 import { Gym } from '../support/gym';
 import { RunningService } from '../support/service';
 
-/** C33 for Scheduling (014): both shapes, isolation by gym, and the token and header cases. */
 describe('C33 booking eligibility', () => {
   let service: RunningService;
   beforeAll(async () => (service = await RunningService.start()));

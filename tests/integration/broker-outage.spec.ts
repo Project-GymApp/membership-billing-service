@@ -4,7 +4,6 @@ import { Proxy } from '../support/proxy';
 import { RunningService } from '../support/service';
 import { waitFor } from '../support/wait';
 
-/** Sales never wait for the broker; their events follow it back, once. */
 describe('broker outage (US9)', () => {
   it('sells with the broker down and publishes when it returns', async () => {
     const mq = Proxy.for(process.env.TEST_AMQP_URL!);
@@ -18,7 +17,6 @@ describe('broker outage (US9)', () => {
       expect(sold.receiptNumber).toBe(1);
 
       await mq.up();
-      // Each drain takes only what arrived since the last: keep them all.
       const got: Awaited<ReturnType<EventListener['drain']>> = [];
       const mine = await waitFor(async () => {
         got.push(...(await listener.drain()).filter((e) => e.body.tenantId === gym.tenantId));

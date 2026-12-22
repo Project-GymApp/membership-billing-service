@@ -1,7 +1,6 @@
 import amqplib, { type Channel, type ChannelModel } from 'amqplib';
 import { randomUUID } from 'node:crypto';
 
-/** Collects what this service publishes on `virtue.billing`, as any consumer would. */
 export class EventListener {
   private constructor(
     private readonly connection: ChannelModel,
@@ -19,7 +18,6 @@ export class EventListener {
     return new EventListener(connection, channel, queue);
   }
 
-  /** Every message received so far, parsed. */
   async drain(): Promise<Array<{ routingKey: string; body: Record<string, unknown> & { payload: Record<string, unknown> } }>> {
     const out = [];
     for (;;) {

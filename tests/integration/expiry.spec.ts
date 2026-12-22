@@ -3,10 +3,8 @@ import { Gym } from '../support/gym';
 import { RunningService } from '../support/service';
 import { settle, waitFor } from '../support/wait';
 
-/** Memberships expire on their own, exactly once. */
 describe('expiry', () => {
   let service: RunningService;
-  // A second instance is stopped only at the end, after the main one's last test.
   const others: RunningService[] = [];
   beforeAll(async () => (service = await RunningService.start()));
   afterAll(async () => {
@@ -14,7 +12,6 @@ describe('expiry', () => {
     await service.stop();
   });
 
-  /** As if the memberships' periods had ended `secondsAgo` ago. */
   async function runOut(ids: string[], secondsAgo = 1): Promise<void> {
     await asOwner(`UPDATE memberships SET starts_at = now() - interval '400 days', ends_at = now() - make_interval(secs => $2) WHERE id = ANY($1::uuid[])`, [ids, secondsAgo]);
     await asOwner('UPDATE expiry_schedule SET due_at = now() - make_interval(secs => $2) WHERE membership_id = ANY($1::uuid[])', [ids, secondsAgo]);
@@ -42,7 +39,6 @@ describe('expiry', () => {
     const gym = await Gym.ready(service);
     const sold = [await gym.enrolled(), await gym.enrolled(), await gym.enrolled()];
     await runOut(sold.map((s) => s.membershipId), 86_400);
-    // A second instance sweeps at start, racing this suite's.
     others.push(await RunningService.start({ EXPIRY_INTERVAL_MS: '600000' }));
     expect(await waitFor(async () => (await Promise.all(sold.map((s) => status(s.membershipId)))).every((x) => x === 'EXPIRED'), 5000)).toBe(true);
     await settle(1500);
@@ -65,7 +61,6 @@ describe('expiry', () => {
     const ready = async () => (await fetch(`${await service.managementUrl()}/health/ready`)).status;
     const sold = await gym.enrolled();
     expect(await ready()).toBe(200);
-    // A row overdue while its membership is still active - a stuck schedule, which no sweep may silently close.
     await asOwner(`UPDATE expiry_schedule SET due_at = now() - interval '11 minutes' WHERE membership_id = $1`, [sold.membershipId]);
     try {
       await settle(800);

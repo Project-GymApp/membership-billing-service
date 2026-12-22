@@ -1,4 +1,3 @@
-/** The identifiers a log line may carry; anything else is dropped. */
 export interface LogContext {
   readonly tenantId?: string;
   readonly eventId?: string;

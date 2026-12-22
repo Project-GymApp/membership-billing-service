@@ -2,11 +2,6 @@ import { asOwner } from '../support/db';
 import { Gym } from '../support/gym';
 import { RunningService } from '../support/service';
 
-/**
- * A failure at any write inside the enrollment's
- * transaction leaves nothing - no row in any table, no announcement. The
- * failure is injected by a trigger that refuses this gym's row in one table.
- */
 const TABLES = ['idempotency_keys', 'enrollments', 'memberships', 'membership_branches', 'expiry_schedule', 'receipt_counters', 'payments', 'charges', 'outbox'];
 const ALL = [...TABLES];
 
@@ -36,7 +31,6 @@ describe('enrollment atomicity', () => {
     for (const t of ALL) {
       expect([t, await asOwner(`SELECT 1 FROM ${t} WHERE tenant_id = $1`, [gym.tenantId])]).toEqual([t, []]);
     }
-    // And the client can be enrolled once the fault is gone.
     const retry = await gym.enroll({ clientId, branchId: gym.branchId, planId: gym.planId, paymentMethodId: gym.methodId, amount: 170000 });
     expect(retry.status).toBe(201);
   });

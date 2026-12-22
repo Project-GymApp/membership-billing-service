@@ -8,11 +8,6 @@ import { SCOPE } from '../decorators/requires-service-scope.decorator';
 import { ApiError } from '../errors/api-error';
 import type { ServiceRequest } from '../interfaces/service-request.interface';
 
-/**
- * Service tokens for the internal routes: RS256, issuer, typ `svc+jwt`,
- * `token_use` service, audience `billing`, 30 s skew - else 401; the route's
- * scope - else 403. Only then is the gym header read.
- */
 export const AUDIENCE = 'billing';
 
 @Injectable()

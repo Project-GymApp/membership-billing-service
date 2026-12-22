@@ -12,7 +12,6 @@ import type { Stored } from './interfaces/stored-answer.interface';
 import { SaleFacts } from './sale-facts.service';
 import { SalesService } from './sales.service';
 
-/** Selling, with `sales.write`; the gym is always the session's. */
 @Controller('api/v1')
 export class SalesController {
   constructor(
@@ -58,7 +57,6 @@ export class SalesController {
   }
 }
 
-/** A repeated key returns the first answer exactly, status included. */
 function answer(res: Response, stored: Stored): unknown {
   res.status(stored.status);
   return stored.body;

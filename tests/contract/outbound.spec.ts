@@ -2,10 +2,6 @@ import { decodeJwt } from 'jose';
 import { Gym } from '../support/gym';
 import { RunningService } from '../support/service';
 
-/**
- * What this service sends to People, Organization and Catalog - path,
- * credential, gym - and how it obtains its own service tokens.
- */
 describe('outbound calls', () => {
   let service: RunningService;
   beforeAll(async () => (service = await RunningService.start()));
@@ -33,7 +29,6 @@ describe('outbound calls', () => {
       expect(org).toEqual([`/internal/v1/branches/${gym.branchId}`, '/internal/v1/configuration'].sort());
       for (const s of seen.filter((x) => x.dependency === 'organization')) expect(s.headers.authorization).toBe(`Bearer ${gym.token}`);
 
-      // At the sale, C8 only confirms the plan is still sold there: the price is the quote's.
       const c8 = seen.find((s) => s.dependency === 'catalog')!;
       const url = new URL(c8.path, 'http://x');
       expect(url.pathname).toBe(`/internal/v1/plans/${gym.planId}/purchasable-terms`);
@@ -93,7 +88,6 @@ describe('outbound calls', () => {
       const res = await gym.enroll({ clientId: gym.client(), branchId: gym.branchId, planId: gym.planId, paymentMethodId: gym.methodId, amount: 170000 });
       expect([res.status, res.body.type]).toEqual([503, expect.stringMatching(/dependency-unavailable$/)]);
     } finally {
-      // Shares this process's pool with `service`: stop its listeners and clients only at the end of the file.
       fresh.issuer.tokenEndpointDown = false;
       stopLater.push(fresh);
     }

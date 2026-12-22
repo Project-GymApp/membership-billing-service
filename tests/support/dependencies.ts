@@ -3,18 +3,6 @@ import type { AddressInfo } from 'node:net';
 import { randomUUID } from 'node:crypto';
 import { decodeJwt } from 'jose';
 
-/**
- * Stand-ins for the services this one calls, on one
- * local port under three prefixes - `/people`, `/organization`, `/catalog` -
- * each answering like the real one: People and Catalog only with a
- * service token for their audience and the gym in `X-Virtue-Tenant-Id`;
- * Organization's branches and configuration only with a forwarded staff
- * session, taking the gym from it; the gym's identity with a service token.
- * Another gym's record is a 404.
- *
- * A test sets the world (`client()`, `branch()`, `plan()`...) and failures
- * (`down`, `delayMs`), and reads what was asked (`seen`).
- */
 export type Dependency = 'people' | 'organization' | 'catalog';
 
 export interface PlanSpec {
@@ -46,7 +34,6 @@ export class FakeDependencies {
   port = 0;
   readonly down = new Set<Dependency>();
   delayMs = 0;
-  /** Extra delay for one dependency, to make the others answer first. */
   readonly slow = new Map<Dependency, number>();
   readonly seen: Seen[] = [];
 

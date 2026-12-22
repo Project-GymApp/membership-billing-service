@@ -3,7 +3,6 @@ import { asOwner } from '../support/db';
 import { Gym } from '../support/gym';
 import { RunningService } from '../support/service';
 
-/** 014 US6: a membership keeps the activities its plan included when it was sold (FR-032). */
 describe('included activities are frozen at the sale', () => {
   let service: RunningService;
   beforeAll(async () => (service = await RunningService.start()));

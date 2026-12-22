@@ -4,7 +4,6 @@ import { EventListener } from '../support/listener';
 import { RunningService } from '../support/service';
 import { waitFor } from '../support/wait';
 
-/** Exactly the listed events, with their payloads and actors. */
 describe('events', () => {
   let service: RunningService;
   let listener: EventListener;
@@ -38,8 +37,6 @@ describe('events', () => {
     await gym.renew({ clientId: sold.clientId, branchId: gym.branchId, planId: gym.planId, payNow: { paymentMethodId: gym.methodId, amount: 120000 } });
 
     const written = await outbox(gym.tenantId);
-    // Each drain takes what arrived since the last one: keep them all. The relay drains every
-    // gym's backlog in order, and earlier suites may have left one.
     const got: Awaited<ReturnType<EventListener['drain']>> = [];
     const published = await waitFor(async () => {
       got.push(...(await listener.drain()).filter((e) => e.body.tenantId === gym.tenantId));

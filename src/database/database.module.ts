@@ -9,16 +9,6 @@ import { TenantTransaction } from './tenant-transaction.service';
 const FIRST_RETRY_MS = 1000;
 const MAX_RETRY_MS = 30_000;
 
-/**
- * Owns the data source's lifetime. The service starts with its
- * database down: one attempt is made before the listeners open, and if it fails
- * the attempts continue in the background, backing off to 30 s, until the
- * database answers. Readiness reports it down meanwhile. Once connected, a
- * database restart is the pool's business. The data source closes
- * after every `onModuleDestroy`, so the relay and the expiry sweeper have stopped first.
- *
- * Only TenantTransaction leaves this module.
- */
 @Module({
   providers: [
     {
@@ -51,7 +41,6 @@ export class DatabaseModule implements OnModuleInit, OnApplicationShutdown {
     if (this.stopped) return;
     try {
       await this.dataSource.initialize();
-      // Shut down while connecting: close what was just opened.
       if (this.stopped) await this.dataSource.destroy();
     } catch {
       this.log.warn('database unreachable, retrying', { detail: `${nextDelay} ms` });

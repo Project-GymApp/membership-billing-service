@@ -8,7 +8,6 @@ describe('paying a pending renewal', () => {
   beforeAll(async () => (service = await RunningService.start()));
   afterAll(() => service.stop());
 
-  /** An enrolled client whose membership has ended, with a renewal on account. */
   async function owing(gym: Gym, extra: Record<string, unknown> = {}) {
     const sold = await gym.enrolled();
     const m = await gym.call('GET', `/api/v1/memberships/${sold.membershipId}`);
@@ -36,7 +35,6 @@ describe('paying a pending renewal', () => {
     expect(charge).toEqual({ status: 'PAID', payment_id: res.body.paymentId, membership_id: m.membershipId });
     const [payment] = await asOwner<{ reference: string; received_by_staff_id: string }>('SELECT reference, received_by_staff_id FROM payments WHERE id = $1', [res.body.paymentId]);
     expect(payment).toEqual({ reference: 'TRX-9', received_by_staff_id: gym.staffId });
-    // Written in one transaction, often in one millisecond: their order is not a contract.
     expect((await outbox(gym.tenantId)).slice(-3).map((e) => e.eventType).sort()).toEqual([
       'billing.charge.settled', 'billing.membership.renewed', 'billing.payment.registered',
     ]);
@@ -57,7 +55,6 @@ describe('paying a pending renewal', () => {
     expect([wrong.status, wrong.body.type]).toEqual([422, expect.stringMatching(/charge-of-another-client$/)]);
     expect((await gym.pay({ clientId: o.clientId, chargeIds: [randomUUID()], paymentMethodId: gym.methodId, amount: 1 })).status).toBe(404);
     expect((await gym.pay({ clientId: o.clientId, chargeIds: [o.chargeId], paymentMethodId: gym.methodId, amount: 120000 })).status).toBe(201);
-    // Now paid: with a new key it is refused, as the membership is active... or the charge is not pending.
     const again = await gym.pay({ clientId: o.clientId, chargeIds: [o.chargeId], paymentMethodId: gym.methodId, amount: 120000 });
     expect([again.status, again.body.type]).toEqual([409, expect.stringMatching(/charge-not-pending$/)]);
   });
@@ -70,7 +67,7 @@ describe('paying a pending renewal', () => {
     const results = await Promise.all([gym.pay(body, key), gym.pay(body, key), gym.pay(body, key)]);
     const retried = await gym.pay(body, key);
     for (const r of [...results, retried]) expect([r.status, r.body]).toEqual([201, results[0].body]);
-    expect(await asOwner('SELECT 1 FROM payments WHERE client_id = $1', [o.clientId])).toHaveLength(2); // enrollment + this
+    expect(await asOwner('SELECT 1 FROM payments WHERE client_id = $1', [o.clientId])).toHaveLength(2);
     expect(await asOwner(`SELECT 1 FROM memberships WHERE client_id = $1 AND origin = 'RENEWAL'`, [o.clientId])).toHaveLength(1);
   });
 

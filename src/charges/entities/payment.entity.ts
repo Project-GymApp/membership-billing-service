@@ -1,7 +1,6 @@
 import { Column, Entity, PrimaryColumn } from 'typeorm';
 import { numericTransformer } from '../../database/numeric.transformer';
 
-/** `payments`: the receipt number is unique per gym and gapless. */
 @Entity('payments')
 export class Payment {
   @PrimaryColumn('uuid') id!: string;

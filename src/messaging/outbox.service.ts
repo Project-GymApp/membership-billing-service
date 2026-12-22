@@ -5,11 +5,6 @@ import { outboundTraceparent } from '../observability/correlation';
 import { Outbox } from './entities/outbox.entity';
 import type { Announcement } from './interfaces/announcement.interface';
 
-/**
- * Writes an event into `outbox` inside the caller's transaction, so it exists
- * exactly when the change does. The row holds the platform's whole event
- * envelope; absent values are JSON null, never "".
- */
 @Injectable()
 export class OutboxService {
   async announce(em: EntityManager, a: Announcement): Promise<string> {

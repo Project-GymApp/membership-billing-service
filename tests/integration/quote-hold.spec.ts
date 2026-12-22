@@ -3,16 +3,11 @@ import { asOwner } from '../support/db';
 import { Gym } from '../support/gym';
 import { RunningService } from '../support/service';
 
-/**
- * A sale records the figures of the quote it cites, for 30 minutes, once
- * (Clarification Q3: FR-046, FR-047, R-417).
- */
 describe('a quote holds its figures', () => {
   let service: RunningService;
   beforeAll(async () => (service = await RunningService.start()));
   afterAll(() => service.stop());
 
-  /** After the quote: the plan costs more, ESTUDIANTES has ended, the fee went up. */
   const changeEverything = (gym: Gym) => {
     const plan = service.deps.plans.get(gym.planId)!;
     plan.basePrice = 150000;

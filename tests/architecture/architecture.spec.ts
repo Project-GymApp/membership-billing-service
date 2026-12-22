@@ -1,10 +1,6 @@
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, relative } from 'node:path';
 
-/**
- * Rules held as code: no DELETE anywhere, and no call to another service
- * while a transaction is open. How the database is reached is db-access.spec.ts.
- */
 const SRC = join(__dirname, '..', '..', 'src');
 const MIGRATIONS = join(__dirname, '..', '..', 'src', 'database', 'migrations', 'sql');
 
@@ -17,13 +13,12 @@ function files(dir: string, ext: RegExp): string[] {
 
 const sources = files(SRC, /\.ts$/).map((p) => ({ path: relative(SRC, p).replace(/\\/g, '/'), text: readFileSync(p, 'utf8') }));
 
-/** The text of every argument list of `name(...)` in `text`, parentheses balanced, strings skipped. */
 function callBodies(text: string, name: RegExp): string[] {
   const out: string[] = [];
   for (const m of text.matchAll(name)) {
     let depth = 0;
     let quote: string | null = null;
-    const start = m.index! + m[0].length - 1; // at the "("
+    const start = m.index! + m[0].length - 1;
     for (let i = start; i < text.length; i++) {
       const c = text[i];
       if (quote) {

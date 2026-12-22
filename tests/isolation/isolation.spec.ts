@@ -2,10 +2,6 @@ import { randomUUID } from 'node:crypto';
 import type { Client } from 'pg';
 import { appUrl, inTenant, ownerUrl, rawClient } from '../support/db';
 
-/**
- * The platform's isolation guarantees, ported by name and run as
- * billing_app through a raw client, so they cannot depend on application code.
- */
 const TENANT_TABLES = [
   'charges', 'enrollments', 'idempotency_keys', 'membership_branches',
   'membership_included_activities', 'memberships', 'payment_methods', 'payments', 'quotes', 'receipt_counters',
@@ -52,7 +48,6 @@ describe('two gyms\' money never meets (US8)', () => {
       "SELECT table_name, privilege_type FROM information_schema.role_table_grants WHERE grantee = 'billing_app'");
     expect(rows.filter((r) => r.privilege_type === 'DELETE')).toEqual([]);
     expect([...new Set(rows.map((r) => r.privilege_type))].sort()).toEqual(['INSERT', 'SELECT', 'UPDATE']);
-    // A quote is updated only to mark it used.
     expect(rows.filter((r) => r.table_name === 'quotes').map((r) => r.privilege_type).sort()).toEqual(['INSERT', 'SELECT']);
     const cols = await owner.query<{ column_name: string }>(
       "SELECT column_name FROM information_schema.column_privileges WHERE grantee = 'billing_app' AND table_name = 'quotes' AND privilege_type = 'UPDATE' ORDER BY 1");

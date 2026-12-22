@@ -7,12 +7,6 @@ import { Keys } from '../../security/keys.service';
 import { ApiError } from '../errors/api-error';
 import type { ClientSession } from '../interfaces/client-session.interface';
 
-/**
- * Client sessions (013 R-903). The gym and the client come from the verified
- * token's `tenant` and `client` claims and nowhere else. A token naming `staff`,
- * carrying `perms`, or carrying `token_use` is refused: a staff session never
- * reaches a client route, as a client session never reaches a staff one.
- */
 @Injectable()
 export class ClientSessionGuard implements CanActivate {
   constructor(private readonly keys: Keys) {}

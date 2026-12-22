@@ -15,10 +15,6 @@ import { PaymentMethod } from '../payment-methods/entities/payment-method.entity
 import { Charge } from './entities/charge.entity';
 import { Payment } from './entities/payment.entity';
 
-/**
- * What is owed and what was paid: charges, outstanding and overdue (derived,
- * never stored), voiding a pending renewal, payments and their receipts.
- */
 @Injectable()
 export class ChargesService {
   constructor(
@@ -28,7 +24,6 @@ export class ChargesService {
     private readonly transaction: TenantTransaction,
   ) {}
 
-  /** Outstanding first by due date when listing PENDING; otherwise newest first. */
   charges(s: Pick<Session, 'tenantId'>, q: ChargesQueryDto) {
     const limit = q.limit ?? 50;
     const after = decodeCursor(q.cursor);
@@ -41,14 +36,12 @@ export class ChargesService {
       if (after) query.andWhere('(c.createdAt, c.id) < (:afterAt, CAST(:afterId AS uuid))', { afterAt: new Date(after[0]), afterId: after[1] });
       const rows = await query.orderBy('c.createdAt', 'DESC').addOrderBy('c.id', 'DESC').limit(limit + 1).getMany();
       const page = rows.slice(0, limit);
-      // Overdue first, so the front desk sees them on top.
       const items = page.map(chargeView).sort((a, b) => Number(b.overdue) - Number(a.overdue));
       const last = page[page.length - 1];
       return { items, nextCursor: rows.length > limit && last ? encodeCursor(last.createdAt.toISOString(), last.id) : null };
     });
   }
 
-  /** Only a pending renewal, with a reason; kept, announced, final. */
   void(s: Session, id: string, dto: VoidChargeDto) {
     return this.transaction.run(s.tenantId, async (em) => {
       const charge = await em.findOne(Charge, { where: { id }, lock: { mode: 'pessimistic_write' } });
@@ -99,11 +92,6 @@ export class ChargesService {
     });
   }
 
-  /**
-   * The receipt: every figure from this service's own
-   * records, so it is the same every time; the gym's and client's names are
-   * labels read now, and left out if their owners cannot answer.
-   */
   async receipt(s: Session, id: string) {
     const { p, methodName, charges } = await this.transaction.run(s.tenantId, async (em) => ({ ...(await findPayment(em, id)), charges: await settledBy(em, id) }));
     const [gymName, clientName, staffName] = await Promise.all([
@@ -143,7 +131,6 @@ async function methodNames(em: EntityManager, payments: Payment[]): Promise<Map<
   return new Map(methods.map((m) => [m.id, m.name]));
 }
 
-/** The enrollment fee first, then the rest in the order they were raised. */
 async function settledBy(em: EntityManager, paymentId: string): Promise<Charge[]> {
   const rows = await em.find(Charge, { where: { paymentId }, order: { createdAt: 'ASC', id: 'ASC' } });
   const fee = (c: Charge) => Number(c.origin === 'ENROLLMENT_FEE');

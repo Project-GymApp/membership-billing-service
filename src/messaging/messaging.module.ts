@@ -7,7 +7,6 @@ import { BrokerService } from './broker.service';
 import { OutboxService } from './outbox.service';
 import { RelayService } from './relay.service';
 
-/** The broker connection, the outbox writer and its relay, once per process; stopped before the data source closes. */
 @Module({
   imports: [ObservabilityModule, DatabaseModule],
   providers: [

@@ -4,7 +4,6 @@ import { SignJWT, createLocalJWKSet, exportJWK, generateKeyPair, type KeyLike } 
 import { ClientSessionGuard } from '../../src/common/guards/client-session.guard';
 import type { Keys } from '../../src/security/keys.service';
 
-/** 013 R-903: only a client session passes; a staff session, a service token or a mixed token is 401. */
 describe('ClientSessionGuard', () => {
   let key: KeyLike;
   let guard: ClientSessionGuard;

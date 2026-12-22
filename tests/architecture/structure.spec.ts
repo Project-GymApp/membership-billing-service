@@ -1,10 +1,6 @@
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, relative, sep } from 'node:path';
 
-/**
- * One building block per file, and DTOs, entities and
- * exported types each in their own folder.
- */
 const SRC = join(__dirname, '..', '..', 'src');
 
 function files(dir: string): string[] {

@@ -11,14 +11,6 @@ import { bodyOf } from './http';
 import type { Answer } from './interfaces/answer.interface';
 import type { Peer } from './interfaces/peer.interface';
 
-/**
- * One GET to another service's contract, shared by the three peer clients: a
- * timeout per attempt, retried with backoff on no answer or a 5xx, never on a
- * 4xx - a refusal is an answer. No answer at all is `503
- * dependency-unavailable`, and so is a 400, 401 or 403: a request or token we
- * were refused is a fault of ours, not a fact about the record. Never called
- * inside a transaction.
- */
 @Injectable()
 export class PeerCaller {
   private readonly log = new Logger('dependency');

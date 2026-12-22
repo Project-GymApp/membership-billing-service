@@ -4,11 +4,6 @@ import { currentContext } from '../../observability/correlation';
 import { Logger, errorCode } from '../../observability/logging';
 import { ApiError } from '../errors/api-error';
 
-/**
- * The platform's error shape for every response that is not a success. Nothing from the
- * request is echoed: only ApiError's fixed text, or a generic title per status,
- * reaches a response.
- */
 const TYPE_BASE = 'https://virtue.app/errors/';
 
 const GENERIC: Record<number, [string, string]> = {

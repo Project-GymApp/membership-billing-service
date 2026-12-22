@@ -3,11 +3,6 @@ import { ConfigService } from '@nestjs/config';
 import { createRemoteJWKSet } from 'jose';
 import type { AppConfig } from '../config/app-config';
 
-/**
- * Auth's published key set, fetched and cached. Staff sessions and
- * service tokens are both verified against it locally - this service never
- * calls Auth to authorize a request.
- */
 @Injectable()
 export class Keys {
   readonly jwks: ReturnType<typeof createRemoteJWKSet>;

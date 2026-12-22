@@ -14,9 +14,7 @@ describe('pricing (FR-007)', () => {
     expect(price(120000, { discountType: 'PERCENTAGE', discountValue: 20 })).toEqual({
       baseCents: 12_000_000, discountCents: 2_400_000, finalCents: 9_600_000,
     });
-    // 12.5% of 0.99 = 0.12375 -> 0.12
     expect(price(0.99, { discountType: 'PERCENTAGE', discountValue: 12.5 }).discountCents).toBe(12);
-    // 10% of 0.05 = 0.005 -> 0.01 (half up)
     expect(price(0.05, { discountType: 'PERCENTAGE', discountValue: 10 }).discountCents).toBe(1);
   });
 
