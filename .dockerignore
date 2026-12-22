@@ -1,0 +1,12 @@
+node_modules/
+dist/
+coverage/
+.git
+.github/
+tests/
+keys/
+service-clients/
+Dockerfile*
+.dockerignore
+*.log
+.env*
