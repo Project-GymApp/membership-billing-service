@@ -1,3 +1,4 @@
+import { Metrics } from '../../src/observability/metrics';
 import { asOwner } from '../support/db';
 import { Gym } from '../support/gym';
 import { PaymentPart, Portal, age } from '../support/portal';
@@ -30,6 +31,33 @@ describe('announcements of payment, however they arrive (017 SC-004)', () => {
     for (const r of all) expect([r.status, r.body.state]).toEqual([200, 'APPROVED']);
     expect((await payments.announce(orderId, 'APPROVED')).body.outcome).toBe('SOLD');
     expect(await sales(portal.clientId)).toEqual([1, 1, 1]);
+  });
+
+  it('leaves nobody, no reference and no address to pay at in what it logs, measures or refuses (FR-036)', async () => {
+    const written: string[] = [];
+    const spies = [process.stdout, process.stderr].map((stream) => jest.spyOn(stream, 'write').mockImplementation((chunk) => written.push(String(chunk)) > 0));
+    const { gym, payments } = await ready();
+    const payUrl = 'https://pagos.example/direccion-reservada';
+    const secret = { reference: 'ref-que-nadie-ve', means: 'Medio reservado' };
+    try {
+      await payments.connect(payUrl);
+      const portal = await Portal.of(gym);
+      const orderId = await portal.ordered();
+      await payments.announce(orderId, 'STARTED', secret);
+      service.deps.down.add('people');
+      written.push(JSON.stringify((await payments.announce(orderId, 'APPROVED', { ...secret, reference: `${secret.reference}-1` })).body));
+      service.deps.down.delete('people');
+      written.push(JSON.stringify((await payments.announce(orderId, 'APPROVED', { ...secret, amount: 1 })).body));
+      written.push(JSON.stringify((await payments.announce(orderId, 'APPROVED', { ...secret, currency: 'pesos' })).body));
+      written.push(JSON.stringify((await payments.announce(orderId, 'STARTED', { ...secret, reference: `${secret.reference}-2` })).body));
+      written.push(JSON.stringify((await payments.connect(`javascript:${payUrl}`)).body));
+      written.push(await service.core.get(Metrics).scrape());
+      for (const text of [...Object.values(secret), payUrl, portal.clientId]) expect(written.filter((line) => line.includes(text))).toEqual([]);
+      expect(written.join('')).toContain('payment kept, to be completed');
+    } finally {
+      service.deps.down.clear();
+      spies.forEach((spy) => spy.mockRestore());
+    }
   });
 
   it('two payments of one order at once: one sells, the other is kept as already sold', async () => {

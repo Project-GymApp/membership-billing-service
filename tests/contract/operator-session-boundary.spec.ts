@@ -23,8 +23,8 @@ describe('contract: an operator of Virtue enters no gym (015 FR-023)', () => {
   beforeAll(async () => (service = await RunningService.start()));
   afterAll(() => service.stop());
 
-  it('every staff, client and service route answers 401 to an operator token', async () => {
-    const token = await service.issuer.operatorToken();
+  it.each(['an operator token', 'nobody'])('every staff, client and service route answers 401 to %s', async (who) => {
+    const token = who === 'nobody' ? undefined : await service.issuer.operatorToken();
     const routes = documented();
     expect(routes.length).toBeGreaterThan(0);
     for (const route of routes) {
