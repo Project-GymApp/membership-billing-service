@@ -2,19 +2,19 @@ import { randomUUID } from 'node:crypto';
 import { Injectable } from '@nestjs/common';
 import { type EntityManager, In } from 'typeorm';
 import { Charge } from '../charges/entities/charge.entity';
-import { Payment } from '../charges/entities/payment.entity';
 import { Enrollment } from '../memberships/entities/enrollment.entity';
 import { Membership } from '../memberships/entities/membership.entity';
-import { PaymentMethod } from '../payment-methods/entities/payment-method.entity';
 import { pgCode, pgConstraint } from '../common/concurrency';
 import { ApiError } from '../common/errors/api-error';
 import { TenantTransaction } from '../database/tenant-transaction.service';
 import type { SoldTerms } from '../memberships/interfaces/new-membership.interface';
 import { MembershipRecords } from '../memberships/membership-records.service';
-import { OutboxService } from '../messaging/outbox.service';
 import { Metrics } from '../observability/metrics';
 import { membershipEnd } from '../pricing/duration';
-import { fromCents, price, toCents } from '../pricing/pricing';
+import { fromCents, toCents } from '../pricing/pricing';
+import { OrderRecords } from '../orders/order-records.service';
+import { orderStatus } from '../orders/order-status';
+import { Order } from '../orders/entities/order.entity';
 import type { Session } from '../common/interfaces/session.interface';
 import type { EnrollDto } from './dto/enroll.dto';
 import type { PayDto } from './dto/pay.dto';
@@ -23,8 +23,11 @@ import type { RenewDto } from './dto/renew.dto';
 import { IdempotencyService, requestHash } from './idempotency.service';
 import type { IdempotentRequest } from './interfaces/idempotent-request.interface';
 import type { Figures } from './interfaces/figures.interface';
-import type { Facts } from './interfaces/sale-facts.interface';
+import type { PaidSale } from './interfaces/paid-sale.interface';
+import type { QuotedTerms } from './interfaces/quoted-terms.interface';
 import { SaleFacts } from './sale-facts.service';
+import { SaleRecords } from './sale-records.service';
+import { figures, orderFigures, soldFrom } from './figures';
 import type { Stored } from './interfaces/stored-answer.interface';
 import { Quote } from './entities/quote.entity';
 
@@ -47,26 +50,24 @@ export class SalesService {
     private readonly metrics: Metrics,
     private readonly idempotency: IdempotencyService,
     private readonly records: MembershipRecords,
-    private readonly outbox: OutboxService,
+    private readonly sales: SaleRecords,
+    private readonly orders: OrderRecords,
     private readonly transaction: TenantTransaction,
   ) {}
 
   async preview(session: Session, dto: QuoteDto): Promise<Figures> {
-    return figures(dto.kind, await this.facts.forSale(session, dto));
+    return (await this.priced(session, dto)).figures;
   }
 
   async quote(session: Session, dto: QuoteDto): Promise<{ quoteId: string; expiresAt: string } & Figures> {
-    const facts = await this.facts.forSale(session, dto);
-    const fig = figures(dto.kind, facts);
+    const { figures: fig, terms, planId, branchId } = await this.priced(session, dto);
     const quoteId = randomUUID();
     const createdAt = new Date();
     const expiresAt = new Date(createdAt.getTime() + QUOTE_HOLD_MS);
     await this.transaction.run(session.tenantId, (em) => em.insert(Quote, {
-      id: quoteId, tenantId: session.tenantId, kind: dto.kind, clientId: dto.clientId, branchId: dto.branchId,
-      planId: dto.planId, code: dto.code ?? null,
-      terms: { terms: facts.terms, basePrice: fig.basePrice, discountAmount: fig.discountAmount, finalPrice: fig.finalPrice },
-      enrollmentFee: fig.enrollmentFee, total: fig.total, currency: fig.currency, createdByStaffId: session.staffId,
-      createdAt, expiresAt,
+      id: quoteId, tenantId: session.tenantId, kind: dto.kind, clientId: dto.clientId, branchId, planId, code: dto.code ?? null, terms,
+      enrollmentFee: fig.enrollmentFee, total: fig.total, currency: fig.currency, orderId: dto.orderId ?? null,
+      createdByStaffId: session.staffId, createdAt, expiresAt,
     }));
     return { quoteId, expiresAt: expiresAt.toISOString(), ...fig };
   }
@@ -81,47 +82,19 @@ export class SalesService {
     const now = new Date();
     const sold = soldFrom(quote);
     const endsAt = membershipEnd(now, sold.terms.durationValue, sold.terms.durationUnit, config.timezone);
-    const feeCents = toCents(quote.enrollmentFee);
     const tenantId = session.tenantId;
     const { clientId, branchId } = quote;
 
     return this.sale('enrollment', req, async (em) => {
       const enrollmentId = randomUUID();
+      await this.takeOver(em, clientId);
       await useQuote(em, dto.quoteId, 'ENROLLMENT', dto.amount, enrollmentId);
       if (await em.existsBy(Enrollment, { clientId })) throw UNIQUE.enrollments_one_per_client();
-
-      await em.insert(Enrollment, {
-        id: enrollmentId, tenantId, clientId, branchId, enrollmentFee: fromCents(feeCents),
-        currency: sold.currency, enrolledAt: now, createdByStaffId: session.staffId, notes: dto.notes ?? null,
-      });
-      const membershipId = await this.records.insertMembership(em, {
-        tenantId, clientId, origin: 'ENROLLMENT', enrollmentId, previousMembershipId: null,
-        staffId: session.staffId, sold, startsAt: now, endsAt,
-      });
-      const payment = await insertPayment(em, session, {
-        clientId, methodId: dto.paymentMethodId, amountCents: feeCents + sold.finalCents,
-        currency: sold.currency, paidAt: now, reference: dto.reference, notes: dto.notes,
-      });
-      const charges: Array<{ origin: 'ENROLLMENT_FEE' | 'MEMBERSHIP'; cents: number; enrollmentId?: string; membershipId?: string }> = [];
-      if (feeCents > 0) charges.push({ origin: 'ENROLLMENT_FEE', cents: feeCents, enrollmentId });
-      charges.push({ origin: 'MEMBERSHIP', cents: sold.finalCents, membershipId });
-
-      await this.outbox.announce(em, { tenantId, eventType: 'billing.enrollment.completed', actorStaffId: session.staffId,
-        payload: { enrollmentId, clientId, branchId, membershipId } });
-      await this.outbox.announce(em, { tenantId, eventType: 'billing.membership.created', actorStaffId: session.staffId,
-        payload: membershipPayload(membershipId, clientId, sold, now, endsAt) });
-      for (const c of charges) {
-        const chargeId = randomUUID();
-        await em.insert(Charge, {
-          id: chargeId, tenantId, clientId, origin: c.origin, enrollmentId: c.enrollmentId ?? null,
-          membershipId: c.membershipId ?? null, amount: fromCents(c.cents), currency: sold.currency, status: 'PAID',
-          paymentId: payment.paymentId, createdByStaffId: session.staffId,
-        });
-        await this.announceCharge(em, session, chargeId, clientId, c.cents, c.origin, null);
-        await this.announceSettled(em, session, chargeId, payment.paymentId, clientId);
-      }
-      await this.announcePayment(em, session, payment, clientId);
-      return { enrollmentId, membershipId, paymentId: payment.paymentId, receiptNumber: payment.receiptNumber };
+      const paid: PaidSale = {
+        tenantId, maker: session, clientId, branchId, sold, startsAt: now, endsAt, methodId: dto.paymentMethodId, paidAt: now,
+        reference: dto.reference, notes: dto.notes,
+      };
+      return this.sales.enroll(em, paid, enrollmentId, toCents(quote.enrollmentFee));
     });
   }
 
@@ -141,6 +114,7 @@ export class SalesService {
 
     return this.sale('renewal', req, async (em) => {
       const chargeId = randomUUID();
+      await this.takeOver(em, clientId);
       await useQuote(em, dto.quoteId, 'RENEWAL', dto.payNow?.amount, chargeId);
       if (!(await em.existsBy(Enrollment, { clientId }))) {
         throw ApiError.conflict('not-enrolled', 'The client has no enrollment; enroll them first');
@@ -153,32 +127,18 @@ export class SalesService {
           id: chargeId, tenantId, clientId, origin: 'RENEWAL', amount: fromCents(sold.finalCents),
           currency: sold.currency, terms: held, dueAt, status: 'PENDING', createdByStaffId: session.staffId,
         });
-        await this.announceCharge(em, session, chargeId, clientId, sold.finalCents, 'RENEWAL', dueAt);
+        await this.sales.announceCharge(em, { tenantId, maker: session }, chargeId, clientId, sold.finalCents, 'RENEWAL', dueAt);
         return { chargeId, dueAt: dueAt.toISOString() };
       }
 
       const pay = dto.payNow!;
       await this.refuseWhileActive(em, tenantId, clientId);
       const endsAt = membershipEnd(now, sold.terms.durationValue, sold.terms.durationUnit, config.timezone);
-      const previous = await this.records.latestMembershipId(em, clientId);
-      const membershipId = await this.records.insertMembership(em, {
-        tenantId, clientId, origin: 'RENEWAL', enrollmentId: null, previousMembershipId: previous,
-        staffId: session.staffId, sold, startsAt: now, endsAt,
-      });
-      const payment = await insertPayment(em, session, {
-        clientId, methodId: pay.paymentMethodId, amountCents: sold.finalCents, currency: sold.currency,
-        paidAt: now, reference: pay.reference, notes: pay.notes,
-      });
-      await em.insert(Charge, {
-        id: chargeId, tenantId, clientId, origin: 'RENEWAL', membershipId, amount: fromCents(sold.finalCents),
-        currency: sold.currency, terms: held, status: 'PAID', paymentId: payment.paymentId, createdByStaffId: session.staffId,
-      });
-      await this.outbox.announce(em, { tenantId, eventType: 'billing.membership.renewed', actorStaffId: session.staffId,
-        payload: { ...membershipPayload(membershipId, clientId, sold, now, endsAt), previousMembershipId: previous } });
-      await this.announceCharge(em, session, chargeId, clientId, sold.finalCents, 'RENEWAL', null);
-      await this.announceSettled(em, session, chargeId, payment.paymentId, clientId);
-      await this.announcePayment(em, session, payment, clientId);
-      return { membershipId, chargeId, paymentId: payment.paymentId, receiptNumber: payment.receiptNumber };
+      const paid: PaidSale = {
+        tenantId, maker: session, clientId, branchId: quote.branchId, sold, startsAt: now, endsAt, methodId: pay.paymentMethodId, paidAt: now,
+        reference: pay.reference, notes: pay.notes,
+      };
+      return this.sales.renew(em, paid, chargeId);
     });
   }
 
@@ -192,6 +152,7 @@ export class SalesService {
     const tenantId = session.tenantId;
 
     return this.sale('payment', req, async (em) => {
+      await this.takeOver(em, dto.clientId);
       const rows = await em.find(Charge, {
         select: { id: true, clientId: true, origin: true, status: true, amount: true, currency: true, terms: true },
         where: { id: In(dto.chargeIds) },
@@ -211,10 +172,11 @@ export class SalesService {
       }
 
       await this.refuseWhileActive(em, tenantId, dto.clientId);
-      const payment = await insertPayment(em, session, {
-        clientId: dto.clientId, methodId: dto.paymentMethodId, amountCents: owed, currency: rows[0].currency,
+      const by = { tenantId, maker: session };
+      const payment = await this.sales.pay(em, {
+        ...by, clientId: dto.clientId, methodId: dto.paymentMethodId, sold: { currency: rows[0].currency },
         paidAt: now, reference: dto.reference, notes: dto.notes,
-      });
+      }, owed);
       const membershipIds: string[] = [];
       for (const charge of rows) {
         const held = charge.terms as HeldTerms;
@@ -222,16 +184,45 @@ export class SalesService {
         const previous = await this.records.latestMembershipId(em, dto.clientId);
         const membershipId = await this.records.insertMembership(em, {
           tenantId, clientId: dto.clientId, origin: 'RENEWAL', enrollmentId: null, previousMembershipId: previous,
-          staffId: session.staffId, sold: held, startsAt: now, endsAt,
+          staffId: session.staffId, orderId: null, sold: held, startsAt: now, endsAt,
         });
         membershipIds.push(membershipId);
         await em.update(Charge, { id: charge.id }, { status: 'PAID', paymentId: payment.paymentId, membershipId, updatedAt: () => 'now()' });
-        await this.outbox.announce(em, { tenantId, eventType: 'billing.membership.renewed', actorStaffId: session.staffId,
-          payload: { ...membershipPayload(membershipId, dto.clientId, held, now, endsAt), previousMembershipId: previous } });
-        await this.announceSettled(em, session, charge.id, payment.paymentId, dto.clientId);
+        await this.sales.announceRenewed(em, { ...by, clientId: dto.clientId, sold: held, startsAt: now, endsAt }, membershipId, previous);
+        await this.sales.announceSettled(em, by, charge.id, payment.paymentId, dto.clientId);
       }
-      await this.announcePayment(em, session, payment, dto.clientId);
+      await this.sales.announcePayment(em, by, payment, dto.clientId);
       return { paymentId: payment.paymentId, receiptNumber: payment.receiptNumber, membershipIds };
+    });
+  }
+
+  private async takeOver(em: EntityManager, clientId: string): Promise<void> {
+    const open = await this.orders.lockOpen(em, clientId);
+    if (open) await this.orders.close(em, open.id, 'SOLD_AT_DESK');
+  }
+
+  private async priced(session: Session, dto: QuoteDto): Promise<{ figures: Figures; terms: QuotedTerms; planId: string; branchId: string }> {
+    const order = dto.orderId ? await this.openOrder(session, dto) : undefined;
+    const sale = order ?? { planId: dto.planId!, branchId: dto.branchId! };
+    const facts = await this.facts.forSale(session, { clientId: dto.clientId, planId: sale.planId, branchId: sale.branchId, code: dto.code });
+    if (order) return { figures: orderFigures(order), terms: order.terms, planId: order.planId, branchId: order.branchId };
+    const fig = figures(dto.kind, facts);
+    return {
+      figures: fig, planId: sale.planId, branchId: sale.branchId,
+      terms: { terms: facts.terms, basePrice: fig.basePrice, discountAmount: fig.discountAmount, finalPrice: fig.finalPrice },
+    };
+  }
+
+  private openOrder(session: Session, dto: QuoteDto): Promise<Order> {
+    const beside = (['planId', 'branchId', 'code'] as const).filter((f) => dto[f] !== undefined);
+    if (beside.length) throw ApiError.badRequest(beside);
+    return this.transaction.run(session.tenantId, async (em) => {
+      const order = await em.findOneBy(Order, { id: dto.orderId, clientId: dto.clientId });
+      if (!order || orderStatus(order, await this.orders.payments(em, order.id)) !== 'OPEN') {
+        throw ApiError.conflict('order-not-open', 'The order is not open; choose the plan again');
+      }
+      if (order.kind !== dto.kind) throw ApiError.unprocessable('quote-mismatch', 'The order is for another kind of sale');
+      return order;
     });
   }
 
@@ -274,36 +265,6 @@ export class SalesService {
       });
     }
   }
-
-  private announceCharge(em: EntityManager, s: Session, chargeId: string, clientId: string, cents: number, origin: string, dueAt: Date | null) {
-    return this.outbox.announce(em, { tenantId: s.tenantId, eventType: 'billing.charge.created', actorStaffId: s.staffId,
-      payload: { chargeId, clientId, amount: fromCents(cents), origin, dueAt: dueAt?.toISOString() ?? null } });
-  }
-
-  private announceSettled(em: EntityManager, s: Session, chargeId: string, paymentId: string, clientId: string) {
-    return this.outbox.announce(em, { tenantId: s.tenantId, eventType: 'billing.charge.settled', actorStaffId: s.staffId,
-      payload: { chargeId, paymentId, clientId } });
-  }
-
-  private announcePayment(em: EntityManager, s: Session, p: PaymentRecord, clientId: string) {
-    return this.outbox.announce(em, { tenantId: s.tenantId, eventType: 'billing.payment.registered', actorStaffId: s.staffId,
-      payload: { paymentId: p.paymentId, clientId, amount: fromCents(p.amountCents), paymentMethodName: p.methodName, receiptNumber: p.receiptNumber } });
-  }
-}
-
-function figures(kind: 'ENROLLMENT' | 'RENEWAL', { terms, config }: Facts): Figures {
-  const p = price(terms.basePrice, terms.promotion);
-  const feeCents = kind === 'ENROLLMENT' ? toCents(config.enrollmentFee) : 0;
-  return {
-    basePrice: fromCents(p.baseCents),
-    discountAmount: fromCents(p.discountCents),
-    finalPrice: fromCents(p.finalCents),
-    enrollmentFee: fromCents(feeCents),
-    total: fromCents(feeCents + p.finalCents),
-    currency: config.currency,
-    promotion: terms.promotion,
-    offeredBranchIds: terms.offeredBranchIds,
-  };
 }
 
 async function useQuote(em: EntityManager, quoteId: string, kind: Quote['kind'], amount: number | undefined, usedById: string): Promise<void> {
@@ -320,54 +281,4 @@ function refuseQuote(quote: Quote, kind: Quote['kind'], amount: number | undefin
   if (amount !== undefined && toCents(amount) !== toCents(quote.total)) {
     throw ApiError.unprocessable('amount-mismatch', 'The amount is not the quote\'s total');
   }
-}
-
-function soldFrom(quote: Quote): SoldTerms {
-  const t = quote.terms;
-  return {
-    terms: t.terms, branchId: quote.branchId, discountCents: toCents(t.discountAmount), finalCents: toCents(t.finalPrice),
-    currency: quote.currency,
-  };
-}
-
-interface PaymentRecord {
-  readonly paymentId: string;
-  readonly receiptNumber: number;
-  readonly amountCents: number;
-  readonly methodName: string;
-}
-
-async function insertPayment(
-  em: EntityManager,
-  session: Session,
-  p: { clientId: string; methodId: string; amountCents: number; currency: string; paidAt: Date; reference?: string; notes?: string },
-): Promise<PaymentRecord> {
-  const method = await em.findOne(PaymentMethod, { select: { name: true, status: true }, where: { id: p.methodId } });
-  if (method?.status !== 'ACTIVE') {
-    throw ApiError.unprocessable('payment-method-not-active', 'The payment method does not exist in this gym or is not active');
-  }
-  const counter = await em.query<{ last_number: number }[]>(
-    `INSERT INTO receipt_counters (tenant_id, last_number) VALUES ($1, 1)
-     ON CONFLICT (tenant_id) DO UPDATE SET last_number = receipt_counters.last_number + 1 RETURNING last_number`,
-    [session.tenantId],
-  );
-  const paymentId = randomUUID();
-  const receiptNumber = counter[0].last_number;
-  await em.insert(Payment, {
-    id: paymentId, tenantId: session.tenantId, clientId: p.clientId, paymentMethodId: p.methodId, receivedByStaffId: session.staffId,
-    amount: fromCents(p.amountCents), currency: p.currency, paidAt: p.paidAt, receiptNumber, reference: p.reference ?? null,
-    notes: p.notes ?? null,
-  });
-  return { paymentId, receiptNumber, amountCents: p.amountCents, methodName: method.name };
-}
-
-function membershipPayload(membershipId: string, clientId: string, sold: SoldTerms, startsAt: Date, endsAt: Date) {
-  return {
-    membershipId,
-    clientId,
-    planId: sold.terms.planId,
-    startsAt: startsAt.toISOString(),
-    endsAt: endsAt.toISOString(),
-    finalPrice: fromCents(sold.finalCents),
-  };
 }

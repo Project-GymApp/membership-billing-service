@@ -12,6 +12,8 @@ const PUBLISHED: Record<string, string[]> = {
   'billing.charge.settled': ['chargeId', 'paymentId', 'clientId'],
   'billing.charge.voided': ['chargeId', 'clientId', 'reason'],
   'billing.payment.registered': ['paymentId', 'clientId', 'amount', 'paymentMethodName', 'receiptNumber'],
+  'billing.onlinePayment.unsold': ['onlinePaymentId', 'clientId', 'amount', 'reason'],
+  'billing.onlinePayment.resolved': ['onlinePaymentId', 'clientId'],
 };
 
 describe('Audit records every Membership & Billing event', () => {

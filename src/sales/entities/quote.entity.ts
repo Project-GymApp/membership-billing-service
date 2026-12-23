@@ -15,6 +15,7 @@ export class Quote {
   @Column('numeric', { precision: 12, scale: 2, transformer: numericTransformer }) enrollmentFee!: number;
   @Column('numeric', { precision: 12, scale: 2, transformer: numericTransformer }) total!: number;
   @Column('char', { length: 3 }) currency!: string;
+  @Column('uuid', { nullable: true }) orderId!: string | null;
   @Column('uuid') createdByStaffId!: string;
   @Column('timestamptz') createdAt!: Date;
   @Column('timestamptz') expiresAt!: Date;

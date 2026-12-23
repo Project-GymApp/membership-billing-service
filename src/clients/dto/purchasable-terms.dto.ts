@@ -1,5 +1,5 @@
 import { Type } from 'class-transformer';
-import { IsArray, IsIn, IsInt, IsNumber, IsOptional, IsString, IsUUID, ValidateNested } from 'class-validator';
+import { IsArray, IsBoolean, IsIn, IsInt, IsNumber, IsOptional, IsString, IsUUID, ValidateNested } from 'class-validator';
 import type { PurchasableTerms } from '../interfaces/purchasable-terms.interface';
 import { TermsPromotionDto } from './terms-promotion.dto';
 
@@ -12,5 +12,6 @@ export class PurchasableTermsDto implements PurchasableTerms {
   @IsNumber() basePrice!: number;
   @IsArray() @IsUUID('all', { each: true }) offeredBranchIds!: string[];
   @IsArray() @IsUUID('all', { each: true }) includedActivityIds!: string[];
+  @IsOptional() @IsBoolean() shownOnPage?: boolean;
   @IsOptional() @ValidateNested() @Type(() => TermsPromotionDto) promotion!: TermsPromotionDto | null;
 }

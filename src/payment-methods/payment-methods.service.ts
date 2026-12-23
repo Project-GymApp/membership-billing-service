@@ -19,6 +19,7 @@ const view = (m: PaymentMethod): PaymentMethodView => ({
   name: m.name,
   description: m.description,
   displayOrder: m.displayOrder,
+  kind: m.kind,
   status: m.status,
   version: m.version,
 });
@@ -65,7 +66,7 @@ export class PaymentMethodsService {
   async update(s: Session, id: string, version: number, dto: UpdatePaymentMethodDto): Promise<PaymentMethodView> {
     return unique(() =>
       this.transaction.run(s.tenantId, async (em) => {
-        const row = await find(em, id, true);
+        const row = await findEditable(em, id);
         if (row.version !== version) throw ApiError.preconditionFailed();
         const set: QueryDeepPartialEntity<PaymentMethod> = { version: () => 'version + 1', updatedAt: () => 'now()' };
         if (dto.name != null) Object.assign(set, { name: dto.name, nameKey: () => NAME_KEY });
@@ -85,13 +86,19 @@ export class PaymentMethodsService {
 
   setStatus(s: Session, id: string, version: number, status: 'ACTIVE' | 'INACTIVE'): Promise<PaymentMethodView> {
     return this.transaction.run(s.tenantId, async (em) => {
-      const row = await find(em, id, true);
+      const row = await findEditable(em, id);
       if (row.version !== version) throw ApiError.preconditionFailed();
       if (row.status === status) return view(row);
       await em.update(PaymentMethod, { id }, { status, version: () => 'version + 1', updatedAt: () => 'now()' });
       return view(await find(em, id));
     });
   }
+}
+
+async function findEditable(em: EntityManager, id: string): Promise<PaymentMethod> {
+  const row = await find(em, id, true);
+  if (row.kind === 'ONLINE') throw ApiError.unprocessable('payment-method-not-active', 'Online payments are not a method of the front desk');
+  return row;
 }
 
 async function find(em: EntityManager, id: string, lock = false): Promise<PaymentMethod> {

@@ -4,7 +4,8 @@ export interface MembershipView {
   readonly origin: 'ENROLLMENT' | 'RENEWAL';
   readonly previousMembershipId: string | null;
   readonly soldAtBranchId: string;
-  readonly soldByStaffId: string;
+  readonly soldByStaffId: string | null;
+  readonly online: boolean;
   readonly plan: {
     readonly planId: string;
     readonly name: string;

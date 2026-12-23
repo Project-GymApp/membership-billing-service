@@ -5,7 +5,8 @@ info:
   description: >
     The gym's money with its clients (specs/008-membership-billing): enrollments, memberships, renewals,
     charges, payments, receipts and payment methods. Staff API under /api/v1 with a staff session; C14-C16
-    under /internal/v1 with a 001 C21 service token (audience billing). Nothing is ever deleted. Every request
+    and C41-C43 under /internal/v1 with a 001 C21 service token (audience billing); a client's own data and
+    order under /api/v1/me with a client session. Nothing is ever deleted. Every request
     that creates money takes an Idempotency-Key.
 servers:
   - url: http://membership-billing-service:8087
@@ -212,6 +213,54 @@ paths:
       security: [{ clientSession: [] }]
       parameters: [{ $ref: '#/components/parameters/cursor' }]
       responses: { '200': { description: '{ items: Payment[], nextCursor }' }, '401': { $ref: '#/components/responses/Problem' } }
+  /api/v1/me/order/figures:
+    get:
+      operationId: myOrderFigures
+      summary: What ordering this plan at this branch would cost now (017)
+      security: [{ clientSession: [] }]
+      parameters:
+        - { name: planId, in: query, required: true, schema: { type: string, format: uuid } }
+        - { name: branchId, in: query, required: true, schema: { type: string, format: uuid } }
+      responses: { '200': { description: 'OrderFigures', content: { application/json: { schema: { $ref: '#/components/schemas/OrderFigures' } } } }, '401': { $ref: '#/components/responses/Problem' }, '409': { $ref: '#/components/responses/Problem' }, '422': { $ref: '#/components/responses/Problem' }, '503': { $ref: '#/components/responses/Problem' } }
+  /api/v1/me/order:
+    get:
+      operationId: myOrder
+      summary: The open order, or for 24 hours the last one that ended; null otherwise
+      security: [{ clientSession: [] }]
+      responses: { '200': { description: '{ order: Order | null }' }, '401': { $ref: '#/components/responses/Problem' } }
+    post:
+      operationId: placeMyOrder
+      summary: Orders, replacing the open one; total is what the person was looking at
+      security: [{ clientSession: [] }]
+      requestBody: { required: true, content: { application/json: { schema: { type: object, required: [planId, branchId, total], properties: { planId: { type: string, format: uuid }, branchId: { type: string, format: uuid }, total: { type: number } } } } } }
+      responses: { '201': { description: The order, content: { application/json: { schema: { $ref: '#/components/schemas/Order' } } } }, '401': { $ref: '#/components/responses/Problem' }, '409': { $ref: '#/components/responses/Problem' }, '422': { $ref: '#/components/responses/Problem' }, '503': { $ref: '#/components/responses/Problem' } }
+    delete:
+      operationId: dropMyOrder
+      summary: Drops the open order, which stays as closed; also 204 when there was none
+      security: [{ clientSession: [] }]
+      responses: { '204': { description: Dropped }, '401': { $ref: '#/components/responses/Problem' }, '409': { $ref: '#/components/responses/Problem' } }
+  /api/v1/orders:
+    get:
+      operationId: openOrders
+      summary: Open orders of up to 50 clients; clients.read or sales.write (017)
+      security: [{ session: [] }]
+      parameters: [{ name: clientIds, in: query, required: true, description: Comma-separated, schema: { type: string } }]
+      responses: { '200': { description: '{ items: [{ orderId, clientId, planId, planName, branchId, total, currency, holdsUntil, status }] }' }, '400': { $ref: '#/components/responses/Problem' }, '401': { $ref: '#/components/responses/Problem' }, '403': { $ref: '#/components/responses/Problem' } }
+  /api/v1/online-payments:
+    get:
+      operationId: unsoldPayments
+      summary: Money approved online that could not become a sale; payments.read (017)
+      security: [{ session: [] }]
+      parameters: [{ name: resolved, in: query, schema: { type: boolean } }, { $ref: '#/components/parameters/limit' }, { $ref: '#/components/parameters/cursor' }]
+      responses: { '200': { description: '{ total, items: UnsoldPayment[], nextCursor }' }, '401': { $ref: '#/components/responses/Problem' }, '403': { $ref: '#/components/responses/Problem' } }
+  /api/v1/online-payments/{id}/resolve:
+    post:
+      operationId: resolveUnsoldPayment
+      summary: Marks it as resolved, once, saying how; payments.read
+      security: [{ session: [] }]
+      parameters: [{ $ref: '#/components/parameters/id' }]
+      requestBody: { required: true, content: { application/json: { schema: { type: object, required: [resolution], properties: { resolution: { type: string, minLength: 3, maxLength: 300 } } } } } }
+      responses: { '204': { description: Resolved }, '400': { $ref: '#/components/responses/Problem' }, '401': { $ref: '#/components/responses/Problem' }, '403': { $ref: '#/components/responses/Problem' }, '404': { $ref: '#/components/responses/Problem' }, '409': { $ref: '#/components/responses/Problem' } }
   /api/v1/charges/{id}/void:
     post:
       operationId: voidCharge
@@ -310,6 +359,33 @@ paths:
         - { name: branchId, in: query, schema: { type: string, format: uuid } }
         - { name: perCurrency, in: query, schema: { type: boolean } }
       responses: { '200': { description: '{ currency, total, groups } or, with perCurrency, { totals: [{ currency, total }], groups: [{ key, currency, total }] }' }, '409': { $ref: '#/components/responses/Problem' } }
+
+  # --- The payment part: C41, C42, C43 (specs/017-client-registration) ------------------------
+  /internal/v1/orders/{orderId}:
+    get:
+      operationId: c41Order
+      security: [{ serviceToken: [billing:order-read] }]
+      parameters: [{ $ref: '#/components/parameters/orderId' }, { $ref: '#/components/parameters/tenant' }]
+      responses: { '200': { description: '{ orderId, tenantId, amount, currency, description, payable, reason: null | sold | closed | expired | nothing-to-pay }' }, '401': { $ref: '#/components/responses/Problem' }, '403': { $ref: '#/components/responses/Problem' }, '404': { $ref: '#/components/responses/Problem' } }
+  /internal/v1/orders/{orderId}/payments/{reference}:
+    put:
+      operationId: c42Announce
+      summary: Announces a payment by the payment part's own reference; repeating is always safe
+      security: [{ serviceToken: [billing:payment-announce] }]
+      parameters:
+        - { $ref: '#/components/parameters/orderId' }
+        - { name: reference, in: path, required: true, schema: { type: string, pattern: '^[A-Za-z0-9._-]{1,60}$' } }
+        - { $ref: '#/components/parameters/tenant' }
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/Announcement' } } } }
+      responses: { '200': { description: '{ state, outcome: SOLD | UNSOLD | null, reason }. An APPROVED answered with 200 is kept, even with outcome null' }, '400': { $ref: '#/components/responses/Problem' }, '401': { $ref: '#/components/responses/Problem' }, '403': { $ref: '#/components/responses/Problem' }, '404': { $ref: '#/components/responses/Problem' }, '409': { $ref: '#/components/responses/Problem' } }
+  /internal/v1/online-payment:
+    put:
+      operationId: c43Connect
+      summary: Says whether the gym can be paid online, and where the client continues
+      security: [{ serviceToken: [billing:gym-connect] }]
+      parameters: [{ $ref: '#/components/parameters/tenant' }]
+      requestBody: { required: true, content: { application/json: { schema: { type: object, required: [connected, payUrl], properties: { connected: { type: boolean }, payUrl: { type: string, maxLength: 500, description: 'https, or http at localhost' } } } } } }
+      responses: { '204': { description: Kept }, '400': { $ref: '#/components/responses/Problem' }, '401': { $ref: '#/components/responses/Problem' }, '403': { $ref: '#/components/responses/Problem' } }
 components:
   securitySchemes:
     session: { type: http, scheme: bearer, bearerFormat: 'Staff session (001 tokens.md)' }
@@ -317,6 +393,7 @@ components:
     clientSession: { type: http, scheme: bearer, bearerFormat: 'Client session (001 tokens.md, 013)' }
   parameters:
     id: { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+    orderId: { name: orderId, in: path, required: true, schema: { type: string, format: uuid } }
     clientId: { name: clientId, in: path, required: true, schema: { type: string, format: uuid } }
     ifMatch: { name: If-Match, in: header, required: true, schema: { type: string }, description: 'The ETag (version) last read' }
     idempotencyKey: { name: Idempotency-Key, in: header, required: true, schema: { type: string, maxLength: 100 } }
@@ -333,8 +410,9 @@ components:
       properties: { name: { type: string, maxLength: 60 }, description: { type: string }, displayOrder: { type: integer, minimum: 0 } }
     QuoteInput:
       type: object
-      required: [kind, clientId, branchId, planId]
-      properties: { kind: { type: string, enum: [ENROLLMENT, RENEWAL] }, clientId: { type: string, format: uuid }, branchId: { type: string, format: uuid }, planId: { type: string, format: uuid }, code: { type: string } }
+      required: [kind, clientId]
+      description: Either branchId and planId, with or without a code, or orderId alone, which takes the figures of the client's open order (017)
+      properties: { orderId: { type: string, format: uuid }, kind: { type: string, enum: [ENROLLMENT, RENEWAL] }, clientId: { type: string, format: uuid }, branchId: { type: string, format: uuid }, planId: { type: string, format: uuid }, code: { type: string } }
     Figures:
       type: object
       properties: { basePrice: { type: number }, discountAmount: { type: number }, finalPrice: { type: number }, enrollmentFee: { type: number }, total: { type: number }, currency: { type: string }, promotion: { type: [object, 'null'] }, offeredBranchIds: { type: array, items: { type: string } } }
@@ -374,6 +452,37 @@ components:
         status: { type: string, enum: [ACTIVE, EXPIRED, ENDED] }
         authorizedBranchIds: { type: array, items: { type: string, format: uuid } }
         version: { type: integer }
+    OrderFigures:
+      type: object
+      properties: { kind: { type: string, enum: [ENROLLMENT, RENEWAL] }, planName: { type: string }, durationValue: { type: integer }, durationUnit: { type: string }, startsAt: { type: string, format: date-time }, endsAt: { type: string, format: date-time }, basePrice: { type: number }, enrollmentFee: { type: number }, total: { type: number }, currency: { type: string } }
+    Order:
+      type: object
+      properties:
+        orderId: { type: string, format: uuid }
+        kind: { type: string, enum: [ENROLLMENT, RENEWAL] }
+        planId: { type: string, format: uuid }
+        planName: { type: string }
+        branchId: { type: string, format: uuid }
+        durationValue: { type: integer }
+        durationUnit: { type: string }
+        basePrice: { type: number }
+        enrollmentFee: { type: number }
+        total: { type: number }
+        currency: { type: string }
+        holdsUntil: { type: string, format: date-time }
+        status: { type: string, enum: [OPEN, PAYING, COMPLETING, SOLD, NOT_SOLD, CLOSED] }
+        closeReason: { type: [string, 'null'], enum: [NOT_SOLD_NOW, SOLD_AT_DESK, null] }
+        lastAttemptEnded: { type: boolean }
+        payUrl: { type: [string, 'null'] }
+        membershipId: { type: [string, 'null'] }
+        paymentId: { type: [string, 'null'] }
+    UnsoldPayment:
+      type: object
+      properties: { onlinePaymentId: { type: string, format: uuid }, clientId: { type: string, format: uuid }, planName: { type: string }, amount: { type: number }, currency: { type: string }, means: { type: [string, 'null'] }, reference: { type: string }, approvedAt: { type: string, format: date-time }, reason: { type: string, enum: [amount-mismatch, already-sold, sold-at-desk, renewal-pending, client-inactive, order-closed] }, resolvedAt: { type: [string, 'null'] }, resolvedByStaffId: { type: [string, 'null'] }, resolution: { type: [string, 'null'] } }
+    Announcement:
+      type: object
+      required: [state, amount, currency]
+      properties: { state: { type: string, enum: [STARTED, APPROVED, ENDED] }, amount: { type: number }, currency: { type: string, pattern: '^[A-Z]{3}$' }, means: { type: string, maxLength: 40 } }
     Receipt:
       type: object
-      properties: { receiptNumber: { type: integer }, gymName: { type: [string, 'null'] }, clientName: { type: [string, 'null'] }, staffName: { type: [string, 'null'] }, paidAt: { type: string }, method: { type: string }, reference: { type: [string, 'null'] }, lines: { type: array }, total: { type: number }, currency: { type: string } }
+      properties: { receiptNumber: { type: integer }, gymName: { type: [string, 'null'] }, clientName: { type: [string, 'null'] }, staffName: { type: [string, 'null'] }, online: { type: boolean }, means: { type: [string, 'null'] }, paidAt: { type: string }, method: { type: string }, reference: { type: [string, 'null'] }, lines: { type: array }, total: { type: number }, currency: { type: string } }

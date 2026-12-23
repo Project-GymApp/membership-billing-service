@@ -35,6 +35,28 @@ export class OrganizationClient {
     return { currency: config.currency, timezone: config.timezone, enrollmentFee: config.enrollmentFee };
   }
 
+  async activeBranchOf(tenantId: string, branchId: string): Promise<void> {
+    for (let cursor: string | null | undefined = ''; cursor !== null && cursor !== undefined; ) {
+      const page: BranchPageDto = await this.branchPage(tenantId, cursor);
+      const found = page.items.find((b) => b.branchId === branchId);
+      if (found) {
+        if (found.status === 'ACTIVE') return;
+        break;
+      }
+      cursor = page.nextCursor;
+    }
+    throw ApiError.unprocessable('branch-not-active', 'The branch does not exist in this gym or is not active');
+  }
+
+  async configurationOf(tenantId: string): Promise<OperatingConfiguration> {
+    const a = await this.caller.get('organization', `${this.base()}/internal/v1/tenants/${encodeURIComponent(tenantId)}/configuration`, {
+      authorization: `Bearer ${await this.tokens.token('organization')}`,
+    });
+    const config = a.status === 200 ? readAs(OperatingConfigurationDto, a.body) : undefined;
+    if (!config) throw ApiError.dependencyUnavailable();
+    return { currency: config.currency, timezone: config.timezone, enrollmentFee: config.enrollmentFee };
+  }
+
   async gymName(tenantId: string): Promise<string | null> {
     try {
       const a = await this.caller.get('organization', `${this.base()}/internal/v1/tenants/${encodeURIComponent(tenantId)}/identity`, {
@@ -48,15 +70,21 @@ export class OrganizationClient {
 
   async branchNames(tenantId: string): Promise<Map<string, string>> {
     try {
-      const a = await this.caller.get('organization', `${this.base()}/internal/v1/branches?limit=200`, {
-        authorization: `Bearer ${await this.tokens.token('organization')}`,
-        'x-virtue-tenant-id': tenantId,
-      });
-      const page = a.status === 200 ? readAs(BranchPageDto, a.body) : undefined;
-      return new Map((page?.items ?? []).map((b) => [b.branchId, b.name]));
+      return new Map((await this.branchPage(tenantId, '')).items.map((b) => [b.branchId, b.name]));
     } catch {
       return new Map();
     }
+  }
+
+  private async branchPage(tenantId: string, cursor: string): Promise<BranchPageDto> {
+    const query = new URLSearchParams({ limit: '200', ...(cursor ? { cursor } : {}) });
+    const a = await this.caller.get('organization', `${this.base()}/internal/v1/branches?${query}`, {
+      authorization: `Bearer ${await this.tokens.token('organization')}`,
+      'x-virtue-tenant-id': tenantId,
+    });
+    const page = a.status === 200 ? readAs(BranchPageDto, a.body) : undefined;
+    if (!page) throw ApiError.dependencyUnavailable();
+    return page;
   }
 
   private base(): string {

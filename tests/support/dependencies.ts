@@ -14,6 +14,7 @@ export interface PlanSpec {
   offeredBranchIds: string[];
   includedActivityIds?: string[];
   archived?: boolean;
+  shownOnPage?: boolean;
   promotions?: Record<string, { discountType: 'PERCENTAGE' | 'FIXED'; discountValue: number; name?: string; requirement?: string | null }>;
 }
 
@@ -79,7 +80,7 @@ export class FakeDependencies {
     this.plans.set(id, {
       tenantId, name: spec.name ?? 'Mensual Full', description: spec.description ?? null, durationValue: spec.durationValue ?? 1,
       durationUnit: spec.durationUnit ?? 'MONTH', basePrice: spec.basePrice ?? 120000, offeredBranchIds: spec.offeredBranchIds, includedActivityIds: spec.includedActivityIds ?? [],
-      archived: spec.archived ?? false, promotions,
+      archived: spec.archived ?? false, shownOnPage: spec.shownOnPage ?? true, promotions,
     });
     return id;
   }
@@ -141,9 +142,15 @@ export class FakeDependencies {
         const name = this.gyms.get(identity[1]);
         return name ? json(200, { tenantId: identity[1], name, slug: 'gym' }) : json(404);
       }
+      const configuration = /^\/internal\/v1\/tenants\/([^/]+)\/configuration$/.exec(path);
+      if (configuration) {
+        if (!service('organization', 'organization:configuration-read')) return json(401);
+        const c = this.configurations.get(configuration[1]);
+        return c ? json(200, c) : json(404);
+      }
       if (path === '/internal/v1/branches') {
         if (!service('organization', 'organization:branches-list')) return json(401);
-        const items = [...this.branches.entries()].filter(([, b]) => b.tenantId === headerTenant).map(([branchId]) => ({ branchId, name: 'Sede Norte', status: 'ACTIVE' }));
+        const items = [...this.branches.entries()].filter(([, b]) => b.tenantId === headerTenant).map(([branchId, b]) => ({ branchId, name: 'Sede Norte', status: b.status }));
         return json(200, { items, nextCursor: null });
       }
       const tenant = claims && claims.token_use === undefined ? claims.tenant : undefined;
@@ -171,7 +178,7 @@ export class FakeDependencies {
         if (code && !promotion) return problem(422, 'invalid-code');
         return json(200, {
           planId: terms[1], name: plan.name, description: plan.description, durationValue: plan.durationValue,
-          durationUnit: plan.durationUnit, basePrice: plan.basePrice, offeredBranchIds: plan.offeredBranchIds, includedActivityIds: plan.includedActivityIds, promotion: promotion ?? null,
+          durationUnit: plan.durationUnit, basePrice: plan.basePrice, offeredBranchIds: plan.offeredBranchIds, includedActivityIds: plan.includedActivityIds, shownOnPage: plan.shownOnPage, promotion: promotion ?? null,
         });
       }
       const list = /^\/internal\/v1\/branches\/([^/]+)\/plans$/.exec(path);

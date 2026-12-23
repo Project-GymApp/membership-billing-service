@@ -7,4 +7,6 @@ export type BillingEvent =
   | 'billing.charge.created'
   | 'billing.charge.settled'
   | 'billing.charge.voided'
-  | 'billing.payment.registered';
+  | 'billing.payment.registered'
+  | 'billing.onlinePayment.unsold'
+  | 'billing.onlinePayment.resolved';

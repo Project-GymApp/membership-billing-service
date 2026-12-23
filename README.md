@@ -15,16 +15,20 @@ NestJS 11 on Node 24 · PostgreSQL through TypeORM 1.1 (own `DataSource`, no `@n
 
 | Port | Surface |
 |---|---|
-| `8087` | `/api/v1` (staff sessions, five permissions) · `/internal/v1` C14-C16 (C21 service tokens, audience `billing`) |
+| `8087` | `/api/v1` (staff sessions) · `/api/v1/me` (client sessions) · `/internal/v1` C14-C16 for Reporting, C33 for Scheduling, C41-C43 for the payment part (C21 service tokens, audience `billing`) |
 | `8187` | `/health/live`, `/health/ready` (own database; no membership overdue for expiry by 10 minutes), `/metrics` |
 
 ```text
 src/
   sales/            quote previews and recorded quotes, enrollments, renewals, payments; idempotency;
-                    one transaction per sale;
+                    one transaction per sale; sale-records writes it, for the desk and for an order alike;
                     sale-facts reads People, Organization and Catalog before it
   memberships/      reads, authorized branches, ending; the expiry sweeper; shared records
   charges/          outstanding and overdue, voiding, payment reads, receipts
+  orders/           a client's order (017): figures, placing, dropping; what the desk reads of it;
+                    order-records is the only place that locks a client's open order
+  online-payments/  what the payment part announces (C41-C43); the completion service and worker that turn
+                    an approval into its sale; money that could not become one
   payment-methods/  the gym's payment methods
   billing-reports/  C14-C16 and Reporting's additions
   clients/          one client per peer over a shared PeerCaller; this service's own C21 tokens;
@@ -35,7 +39,8 @@ src/
   messaging/        outbox writer, relay, broker (exchange virtue.billing); outbox entity
   database/         DataSource, TenantTransaction, naming strategy, migrations (sql/ carries the SQL):
                     001 roles · 002 payment methods · 003 memberships · 004 charges, payments, receipts
-                    005 idempotency · 006 outbox, expiry schedule
+                    005 idempotency · 006 outbox, expiry schedule · 007 quotes · 008 included activities
+                    009 orders, online payments and their work
   security/  health/  observability/  config/
 ```
 
@@ -48,10 +53,10 @@ one building block per file, DTOs in `dto/`, entities in `entities/`, exported t
 Every unit of work runs through `TenantTransaction`: `run(tenantId, em => ...)` opens a transaction
 whose first statement fixes the gym (`set_config('virtue.tenant_id', ..., true)`), so row-level
 security sees exactly one gym; `system(em => ...)` fixes none and is used only by the relay, the expiry
-sweeper and readiness. Repositories and query builders come only from that `em`; nothing injects a
+sweeper, the completion worker and readiness. Repositories and query builders come only from that `em`; nothing injects a
 repository or touches `DataSource` outside `src/database/` (`tests/architecture/db-access.spec.ts`).
 Writes are explicit `insert`/`update`, never `save()`. Hand-written SQL remains in three places:
-readiness's checks, the receipt counter's upsert in sales, and the report queries that
+readiness's checks, the receipt counter's upsert in `sales/sale-records.service.ts`, and the report queries that
 derive a payment's branch of sale or aggregate.
 
 The data source starts in the background: the service answers `/health/live` with its database down and
@@ -76,6 +81,12 @@ its SQL file from `sql/` unchanged; history is TypeORM's `migrations` table.
    `422 quote-mismatch`; an amount other than its total is `422 amount-mismatch`.
    `POST /api/v1/quotes/preview` gives the figures while choosing and records nothing.
 6. **A renewal paid while the current membership is active** (Clarification Q1).
+7. **An online sale without an approved payment, or two for one order** (017 SC-004). A browser, a client or a
+   staff session cannot approve; `tests/integration/announcements.spec.ts` repeats, crosses and alters
+   announcements.
+8. **Money announced and lost.** An approval is committed before anything can fail; what cannot be sold is
+   kept with its reason until staff resolve it, and is never revenue.
+9. **An order that looks like a debt.** Orders live in their own table, which no list, summary or report reads.
 
 ## Reasons the code does not show
 
@@ -89,6 +100,11 @@ The code carries no comments (constitution, Principle X). What a change here cou
 - **Receipt numbers have no gaps.** The counter rolls back with the payment, so the increment is one hand-written upsert.
 - **Expiry changes only a membership still active.** A sweep after downtime, two instances or an expiry during a sale never expire one twice.
 - **Local time is converted in two passes** (`src/pricing/duration.ts`): the offset at the first guess may differ from the one at the wall time.
+- **An order's state is mostly derived** (`src/orders/order-status.ts`): being paid is a start less than 72 hours old, and expiry is the clock. Nothing sweeps orders, so a row still `OPEN` may be expired.
+- **A late approval may sell an order already closed.** If the payment started before the order expired or closed, the person paid what they were shown, and it is honoured. The reasons that stop it are in `completion.service.ts`.
+- **Every sale first locks the client's open order**, at the desk and online, so the two cannot wait for each other. The unique indexes on enrollments and active memberships remain the last barrier.
+- **The membership of an online sale starts when it is completed**, not when it was approved: a day already reported never changes, and the client could not enter before.
+- **Exactly one of the staff member and the order** made each enrollment, membership and charge: a constraint, in place of the `NOT NULL` there was.
 - **Known limits:** branch names are read for the first 200 branches; a client's own memberships are returned without paging.
 
 ## Local development
@@ -121,6 +137,7 @@ stand-ins (`tests/support/`); the Audit-compatibility test reads `AUDIT_REPO` (d
 | Bound | Value |
 |---|---|
 | Enrollment confirmed | under 3 s (four outbound reads in parallel) |
+| Approved online payment sold | at once; if People does not answer, by the worker (`COMPLETION_INTERVAL_MS`, 2 s) with pauses from 5 s to 5 minutes, without giving up |
 | Membership expired after its end | within one sweep (`EXPIRY_INTERVAL_MS`, 60 s); 15 minutes promised |
 | People, Organization, Catalog | 2 s per attempt, two retries; no answer refuses the sale `503` |
 | Service token | 5 minutes, renewed a minute early, cached per audience |

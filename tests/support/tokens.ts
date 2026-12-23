@@ -55,7 +55,7 @@ export class TestIssuer {
       return void res.writeHead(401, { 'content-type': 'application/json' }).end(JSON.stringify({ error: 'invalid_client' }));
     }
     const audience = form.get('audience') ?? '';
-    const scope = { people: 'people:person-summary', organization: 'organization:tenant-identity organization:branches-list', catalog: 'catalog:purchasable-terms catalog:branch-plans' }[audience];
+    const scope = { people: 'people:person-summary', organization: 'organization:tenant-identity organization:branches-list organization:configuration-read', catalog: 'catalog:purchasable-terms catalog:branch-plans' }[audience];
     if (!scope) return void res.writeHead(403, { 'content-type': 'application/json' }).end(JSON.stringify({ error: 'invalid_scope' }));
     this.issued.set(audience, (this.issued.get(audience) ?? 0) + 1);
     const token = await this.service({ aud: audience, scope, sub: 'billing' });

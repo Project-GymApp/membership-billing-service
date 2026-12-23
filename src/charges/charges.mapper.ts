@@ -26,12 +26,14 @@ export function describe(c: Charge): string {
   return c.origin === 'RENEWAL' ? `Renovación${plan ? ` - ${plan}` : ''}` : 'Membresía';
 }
 
-export const paymentView = (p: Payment, methodName: string) => ({
+export const paymentView = (p: Payment, methodName: string, means: string | null) => ({
   paymentId: p.id,
   clientId: p.clientId,
   paymentMethodId: p.paymentMethodId,
   paymentMethodName: methodName,
   receivedByStaffId: p.receivedByStaffId,
+  online: p.onlinePaymentId !== null,
+  means,
   amount: p.amount,
   currency: p.currency,
   paidAt: p.paidAt.toISOString(),

@@ -17,7 +17,7 @@ const named = (re: RegExp, set = outside) => set.filter((f) => re.test(f.text)).
 const RAW_SQL: string[] = [
   'billing-reports/billing-reports.service.ts',
   'health/database-health.indicator.ts',
-  'sales/sales.service.ts',
+  'sales/sale-records.service.ts',
 ];
 
 describe('architecture: database access', () => {

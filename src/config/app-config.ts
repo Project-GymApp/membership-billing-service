@@ -15,6 +15,7 @@ export class AppConfig {
   @IsString() @MinLength(1) BROKER_URL!: string;
   @PositiveInt() RELAY_INTERVAL_MS = 1000;
   @PositiveInt() EXPIRY_INTERVAL_MS = 60_000;
+  @PositiveInt() COMPLETION_INTERVAL_MS = 2000;
 
   @IsUrl() AUTH_JWKS_URL!: string;
 

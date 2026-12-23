@@ -39,6 +39,6 @@ describe('OpenAPI conformance', () => {
   it('documents exactly the routes served on 8087', () => {
 
     expect(served().sort()).toEqual(documented().sort());
-    expect(documented().length).toBe(37);
+    expect(documented().length).toBe(47);
   });
 });

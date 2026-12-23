@@ -7,7 +7,8 @@ export class Payment {
   @Column('uuid') tenantId!: string;
   @Column('uuid') clientId!: string;
   @Column('uuid') paymentMethodId!: string;
-  @Column('uuid') receivedByStaffId!: string;
+  @Column('uuid', { nullable: true }) receivedByStaffId!: string | null;
+  @Column('uuid', { nullable: true }) onlinePaymentId!: string | null;
   @Column('numeric', { precision: 12, scale: 2, transformer: numericTransformer }) amount!: number;
   @Column('char', { length: 3 }) currency!: string;
   @Column('timestamptz') paidAt!: Date;

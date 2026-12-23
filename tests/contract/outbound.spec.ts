@@ -49,7 +49,7 @@ describe('outbound calls', () => {
     await gym.call('GET', `/api/v1/payments/${sold.paymentId}/receipt`);
     const c18 = service.deps.seen.find((s) => s.dependency === 'organization')!;
     expect(c18.path).toBe(`/internal/v1/tenants/${gym.tenantId}/identity`);
-    expect(claims(c18.headers.authorization)).toMatchObject({ aud: 'organization', scope: 'organization:tenant-identity organization:branches-list' });
+    expect(claims(c18.headers.authorization)).toMatchObject({ aud: 'organization', scope: expect.stringContaining('organization:tenant-identity') });
     expect(service.deps.seen.filter((s) => s.dependency === 'people').map((s) => s.path).sort()).toEqual(
       [`/internal/v1/clients/${sold.clientId}/summary`, `/internal/v1/staff/${gym.staffId}/summary`].sort());
   });

@@ -16,7 +16,7 @@ export class OutboxService {
       eventVersion: 1,
       tenantId: a.tenantId,
       occurredAt: occurredAt.toISOString(),
-      actorType: a.actorStaffId ? 'STAFF' : 'SYSTEM',
+      actorType: a.actorStaffId ? 'STAFF' : a.byClient ? 'CLIENT' : 'SYSTEM',
       actorStaffId: a.actorStaffId,
       traceparent: outboundTraceparent(),
       payload: a.payload,

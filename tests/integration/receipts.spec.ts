@@ -19,6 +19,8 @@ describe('receipts', () => {
       paidAt: expect.any(String),
       method: 'Efectivo',
       receivedByStaffId: gym.staffId,
+      online: false,
+      means: null,
       staffName: 'Laura Recepción',
       reference: 'VOUCHER-7',
       lines: [{ description: 'Inscripción', amount: 50000 }, { description: 'Membresía', amount: 96000 }],

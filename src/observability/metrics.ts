@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import { Counter, Registry } from 'prom-client';
+import { Counter, Histogram, Registry } from 'prom-client';
 
 @Injectable()
 export class Metrics {
@@ -32,12 +32,24 @@ export class Metrics {
     registers: [this.registry],
   });
 
+  private readonly online = new Histogram({
+    name: 'billing_online_payment_completion_seconds',
+    help: 'Time from an approval to its sale, or to being kept without one, by outcome',
+    labelNames: ['outcome'] as const,
+    buckets: [0.5, 1, 2, 5, 10, 60, 300, 3600],
+    registers: [this.registry],
+  });
+
   event(type: string): void {
     this.published.inc({ type });
   }
 
   sale(kind: 'enrollment' | 'renewal' | 'payment', outcome: string): void {
     this.sales.inc({ kind, outcome });
+  }
+
+  onlinePaymentSettled(outcome: string, seconds: number): void {
+    this.online.observe({ outcome }, seconds);
   }
 
   membershipExpired(): void {

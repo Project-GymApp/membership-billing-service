@@ -31,5 +31,6 @@ export function migrations(appPassword: string): MigrationClass[] {
     sqlMigration('OutboxExpiry0000000000006', '006_outbox_expiry.sql'),
     sqlMigration('Quotes0000000000007', '007_quotes.sql'),
     sqlMigration('MembershipIncludedActivities0000000000008', '008_membership_included_activities.sql'),
+    sqlMigration('OnlineEnrollment0000000000009', '009_online_enrollment.sql'),
   ];
 }

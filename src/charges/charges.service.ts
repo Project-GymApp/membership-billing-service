@@ -11,6 +11,7 @@ import { chargeView, describe, paymentView } from './charges.mapper';
 import type { ChargesQueryDto } from './dto/charges-query.dto';
 import type { PaymentsQueryDto } from './dto/payments-query.dto';
 import type { VoidChargeDto } from './dto/void-charge.dto';
+import { OnlinePayment } from '../online-payments/entities/online-payment.entity';
 import { PaymentMethod } from '../payment-methods/entities/payment-method.entity';
 import { Charge } from './entities/charge.entity';
 import { Payment } from './entities/payment.entity';
@@ -76,9 +77,10 @@ export class ChargesService {
       const rows = await query.orderBy('p.paidAt', 'DESC').addOrderBy('p.id', 'DESC').limit(limit + 1).getMany();
       const page = rows.slice(0, limit);
       const names = await methodNames(em, page);
+      const means = await meansOf(em, page);
       const last = page[page.length - 1];
       return {
-        items: page.map((p) => paymentView(p, names.get(p.paymentMethodId)!)),
+        items: page.map((p) => paymentView(p, names.get(p.paymentMethodId)!, means.get(p.id) ?? null)),
         nextCursor: rows.length > limit && last ? encodeCursor(last.paidAt.toISOString(), last.id) : null,
       };
     });
@@ -86,18 +88,18 @@ export class ChargesService {
 
   payment(s: Session, id: string) {
     return this.transaction.run(s.tenantId, async (em) => {
-      const { p, methodName } = await findPayment(em, id);
+      const { p, methodName, means } = await findPayment(em, id);
       const charges = await settledBy(em, id);
-      return { ...paymentView(p, methodName), charges: charges.map(chargeView) };
+      return { ...paymentView(p, methodName, means), charges: charges.map(chargeView) };
     });
   }
 
   async receipt(s: Session, id: string) {
-    const { p, methodName, charges } = await this.transaction.run(s.tenantId, async (em) => ({ ...(await findPayment(em, id)), charges: await settledBy(em, id) }));
+    const { p, methodName, means, charges } = await this.transaction.run(s.tenantId, async (em) => ({ ...(await findPayment(em, id)), charges: await settledBy(em, id) }));
     const [gymName, clientName, staffName] = await Promise.all([
       this.organization.gymName(s.tenantId),
       this.people.personName(s.tenantId, 'clients', p.clientId),
-      this.people.personName(s.tenantId, 'staff', p.receivedByStaffId),
+      p.receivedByStaffId ? this.people.personName(s.tenantId, 'staff', p.receivedByStaffId) : null,
     ]);
     return {
       receiptNumber: p.receiptNumber,
@@ -108,6 +110,8 @@ export class ChargesService {
       method: methodName,
       receivedByStaffId: p.receivedByStaffId,
       staffName,
+      online: p.onlinePaymentId !== null,
+      means,
       reference: p.reference,
       lines: charges.map((c) => ({ description: describe(c), amount: c.amount })),
       total: p.amount,
@@ -116,10 +120,17 @@ export class ChargesService {
   }
 }
 
-async function findPayment(em: EntityManager, id: string): Promise<{ p: Payment; methodName: string }> {
+async function findPayment(em: EntityManager, id: string): Promise<{ p: Payment; methodName: string; means: string | null }> {
   const p = await em.findOneBy(Payment, { id });
   if (!p) throw ApiError.notFound();
-  return { p, methodName: (await methodNames(em, [p])).get(p.paymentMethodId)! };
+  return { p, methodName: (await methodNames(em, [p])).get(p.paymentMethodId)!, means: (await meansOf(em, [p])).get(id) ?? null };
+}
+
+async function meansOf(em: EntityManager, payments: Payment[]): Promise<Map<string, string | null>> {
+  const online = payments.filter((p) => p.onlinePaymentId);
+  if (!online.length) return new Map();
+  const rows = await em.find(OnlinePayment, { select: { id: true, means: true }, where: { id: In(online.map((p) => p.onlinePaymentId)) } });
+  return new Map(online.map((p) => [p.id, rows.find((r) => r.id === p.onlinePaymentId)?.means ?? null]));
 }
 
 async function methodNames(em: EntityManager, payments: Payment[]): Promise<Map<string, string>> {

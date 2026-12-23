@@ -9,6 +9,7 @@ export function membershipView(m: Membership, branchIds: string[]): MembershipVi
     previousMembershipId: m.previousMembershipId,
     soldAtBranchId: m.soldAtBranchId,
     soldByStaffId: m.createdByStaffId,
+    online: m.orderId !== null,
     plan: {
       planId: m.planId,
       name: m.planName,

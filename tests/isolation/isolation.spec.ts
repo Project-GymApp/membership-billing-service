@@ -4,9 +4,9 @@ import { appUrl, inTenant, ownerUrl, rawClient } from '../support/db';
 
 const TENANT_TABLES = [
   'charges', 'enrollments', 'idempotency_keys', 'membership_branches',
-  'membership_included_activities', 'memberships', 'payment_methods', 'payments', 'quotes', 'receipt_counters',
+  'membership_included_activities', 'memberships', 'online_payment_gyms', 'online_payments', 'orders', 'payment_methods', 'payments', 'quotes', 'receipt_counters',
 ];
-const UNTENANTED = ['expiry_schedule', 'migrations', 'outbox'];
+const UNTENANTED = ['expiry_schedule', 'migrations', 'online_payment_work', 'outbox'];
 
 describe('two gyms\' money never meets (US8)', () => {
   let app: Client;
@@ -77,5 +77,67 @@ describe('two gyms\' money never meets (US8)', () => {
       `SELECT column_name FROM information_schema.columns
         WHERE table_schema = 'public' AND table_name = 'expiry_schedule' ORDER BY ordinal_position`);
     expect(rows.map((r) => r.column_name)).toEqual(['membership_id', 'tenant_id', 'due_at', 'done_at']);
+  });
+
+  it('the work of completing payments holds identifiers and times only', async () => {
+    const { rows } = await owner.query<{ column_name: string }>(
+      `SELECT column_name FROM information_schema.columns
+        WHERE table_schema = 'public' AND table_name = 'online_payment_work' ORDER BY ordinal_position`);
+    expect(rows.map((r) => r.column_name)).toEqual(['online_payment_id', 'tenant_id', 'next_attempt_at', 'attempts', 'done_at']);
+  });
+
+  describe('online enrollment: what the database refuses (017)', () => {
+    const orderSql = `INSERT INTO orders (id, tenant_id, client_id, kind, branch_id, plan_id, terms, enrollment_fee, total, currency, timezone, created_at, holds_until)
+      VALUES ($1, $2, $3, 'ENROLLMENT', gen_random_uuid(), gen_random_uuid(), '{}', 0, 100, 'COP', 'UTC', now(), now() + interval '24 hours')`;
+    const order = async (clientId: string) => {
+      const id = randomUUID();
+      await app.query(orderSql, [id, gymA, clientId]);
+      return id;
+    };
+    const payment = async (orderId: string) => {
+      const id = randomUUID();
+      await app.query(
+        `INSERT INTO online_payments (id, tenant_id, order_id, reference, state, amount, currency, approved_at)
+         VALUES ($1, $2, $3, gen_random_uuid()::text, 'APPROVED', 100, 'COP', now())`, [id, gymA, orderId]);
+      return id;
+    };
+    const enrollment = (staffId: string | null, orderId: string | null) =>
+      app.query(
+        `INSERT INTO enrollments (id, tenant_id, client_id, branch_id, enrollment_fee, currency, enrolled_at, created_by_staff_id, order_id)
+         VALUES (gen_random_uuid(), $1, gen_random_uuid(), gen_random_uuid(), 0, 'COP', now(), $2, $3)`, [gymA, staffId, orderId]);
+
+    it('a row made by both a staff member and an order, or by neither', async () => {
+      await expect(inTenant(app, gymA, async () => enrollment(randomUUID(), await order(randomUUID())))).rejects.toThrow(/enrollments_maker/);
+      await expect(inTenant(app, gymA, () => enrollment(null, null))).rejects.toThrow(/enrollments_maker/);
+      await inTenant(app, gymA, async () => enrollment(null, await order(randomUUID())));
+    });
+
+    it('a second open order of the same client', async () => {
+      const clientId = randomUUID();
+      await expect(inTenant(app, gymA, async () => { await order(clientId); await order(clientId); })).rejects.toThrow(/orders_one_open/);
+    });
+
+    it('a second payment that sold the same order', async () => {
+      await expect(inTenant(app, gymA, async () => {
+        const id = await order(randomUUID());
+        for (const p of [await payment(id), await payment(id)]) await app.query("UPDATE online_payments SET outcome = 'SOLD' WHERE id = $1", [p]);
+      })).rejects.toThrow(/online_payments_one_sale/);
+    });
+
+    it('an outcome without an approval, and a resolution of a payment that was sold', async () => {
+      await expect(inTenant(app, gymA, async () => {
+        const id = await payment(await order(randomUUID()));
+        await app.query("UPDATE online_payments SET state = 'STARTED', approved_at = NULL, outcome = 'SOLD' WHERE id = $1", [id]);
+      })).rejects.toThrow(/online_payments_outcome/);
+      await expect(inTenant(app, gymA, async () => {
+        const id = await payment(await order(randomUUID()));
+        await app.query("UPDATE online_payments SET outcome = 'SOLD', resolved_at = now(), resolved_by_staff_id = $1, resolution = 'x' WHERE id = $2", [gymA, id]);
+      })).rejects.toThrow(/online_payments_resolved/);
+    });
+
+    it('orders of another gym are not seen', async () => {
+      const id = await inTenant(app, gymA, () => order(randomUUID()));
+      expect(await inTenant(app, gymB, async () => (await app.query('SELECT 1 FROM orders WHERE id = $1', [id])).rowCount)).toBe(0);
+    });
   });
 });

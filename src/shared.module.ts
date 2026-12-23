@@ -6,9 +6,10 @@ import { PeopleClient } from './clients/people.client';
 import { OutboxService } from './messaging/outbox.service';
 import { TenantTransaction } from './database/tenant-transaction.service';
 import { Metrics } from './observability/metrics';
+import { CompletionService } from './online-payments/completion.service';
 import { Keys } from './security/keys.service';
 
-const SHARED = [ConfigService, Metrics, Keys, PeopleClient, OrganizationClient, CatalogClient, OutboxService, TenantTransaction];
+const SHARED = [ConfigService, Metrics, Keys, PeopleClient, OrganizationClient, CatalogClient, OutboxService, TenantTransaction, CompletionService];
 
 @Module({})
 export class SharedModule {

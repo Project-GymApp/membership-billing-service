@@ -18,7 +18,8 @@ export class Charge {
   @Column('timestamptz', { nullable: true }) voidedAt!: Date | null;
   @Column('uuid', { nullable: true }) voidedByStaffId!: string | null;
   @Column('text', { nullable: true }) voidReason!: string | null;
-  @Column('uuid') createdByStaffId!: string;
+  @Column('uuid', { nullable: true }) createdByStaffId!: string | null;
+  @Column('uuid', { nullable: true }) orderId!: string | null;
   @Column('timestamptz', { default: () => 'now()' }) createdAt!: Date;
   @Column('timestamptz', { default: () => 'now()' }) updatedAt!: Date;
 }

@@ -19,7 +19,7 @@ export class MembershipRecords {
     const p = t.promotion;
     await em.insert(Membership, {
       id, tenantId: m.tenantId, clientId: m.clientId, origin: m.origin, enrollmentId: m.enrollmentId,
-      previousMembershipId: m.previousMembershipId, soldAtBranchId: m.sold.branchId, createdByStaffId: m.staffId,
+      previousMembershipId: m.previousMembershipId, soldAtBranchId: m.sold.branchId, createdByStaffId: m.staffId, orderId: m.orderId,
       planId: t.planId, planName: t.name, planDescription: t.description ?? null, durationValue: t.durationValue,
       durationUnit: t.durationUnit, basePrice: t.basePrice,
       promotionId: p?.promotionId ?? null, promotionName: p?.name ?? null, promotionCode: p?.code ?? null,

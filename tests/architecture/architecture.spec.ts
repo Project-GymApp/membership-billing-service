@@ -44,8 +44,8 @@ describe('architecture', () => {
     expect(offenders.map((o) => o.path)).toEqual([]);
   });
 
-  it('serves no DELETE route', () => {
-    expect(sources.filter(({ text }) => /@(Delete|All)\(/.test(text)).map((s) => s.path)).toEqual([]);
+  it('serves DELETE only for a client dropping their order, which closes it', () => {
+    expect(sources.filter(({ text }) => /@(Delete|All)\(/.test(text)).map((s) => s.path)).toEqual(['orders/me-order.controller.ts']);
   });
 
   it('reaches other services only through src/clients, over HttpService', () => {

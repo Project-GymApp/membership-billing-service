@@ -7,6 +7,8 @@ import { MeModule } from './me/me.module';
 import { PaymentMethodsModule } from './payment-methods/payment-methods.module';
 import { BillingReportsModule } from './billing-reports/billing-reports.module';
 import { EligibilityModule } from './eligibility/eligibility.module';
+import { OnlinePaymentsModule } from './online-payments/online-payments.module';
+import { OrdersModule } from './orders/orders.module';
 import { SalesModule } from './sales/sales.module';
 import { ApiErrorFilter } from './common/filters/api-error.filter';
 import { validationPipe } from './common/pipes/validation.pipe';
@@ -17,7 +19,7 @@ import { SharedModule } from './shared.module';
 import { HealthModule } from './health/health.module';
 import { correlationMiddleware } from './observability/correlation';
 
-export const API_MODULES: Type[] = [PaymentMethodsModule, SalesModule, MembershipsModule, ChargesModule, MeModule, BillingReportsModule, EligibilityModule];
+export const API_MODULES: Type[] = [PaymentMethodsModule, SalesModule, MembershipsModule, ChargesModule, MeModule, BillingReportsModule, EligibilityModule, OrdersModule, OnlinePaymentsModule];
 export const MANAGEMENT_MODULES: Type[] = [HealthModule];
 
 export function createCore(env: NodeJS.ProcessEnv = process.env): Promise<INestApplicationContext> {

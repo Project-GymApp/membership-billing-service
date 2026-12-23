@@ -14,7 +14,8 @@ export interface NewMembership {
   readonly origin: 'ENROLLMENT' | 'RENEWAL';
   readonly enrollmentId: string | null;
   readonly previousMembershipId: string | null;
-  readonly staffId: string;
+  readonly staffId: string | null;
+  readonly orderId: string | null;
   readonly sold: SoldTerms;
   readonly startsAt: Date;
   readonly endsAt: Date;

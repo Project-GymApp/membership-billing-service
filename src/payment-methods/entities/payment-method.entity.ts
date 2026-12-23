@@ -9,6 +9,7 @@ export class PaymentMethod {
   @Column('text', { nullable: true }) description!: string | null;
   @Column('int', { default: 0 }) displayOrder!: number;
   @Column('varchar', { length: 8, default: 'ACTIVE' }) status!: 'ACTIVE' | 'INACTIVE';
+  @Column('varchar', { length: 6, default: 'STAFF' }) kind!: 'STAFF' | 'ONLINE';
   @Column('int', { default: 1 }) version!: number;
   @Column('timestamptz', { default: () => 'now()' }) createdAt!: Date;
   @Column('timestamptz', { default: () => 'now()' }) updatedAt!: Date;

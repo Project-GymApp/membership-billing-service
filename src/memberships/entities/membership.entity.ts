@@ -10,7 +10,8 @@ export class Membership {
   @Column('uuid', { nullable: true }) enrollmentId!: string | null;
   @Column('uuid', { nullable: true }) previousMembershipId!: string | null;
   @Column('uuid') soldAtBranchId!: string;
-  @Column('uuid') createdByStaffId!: string;
+  @Column('uuid', { nullable: true }) createdByStaffId!: string | null;
+  @Column('uuid', { nullable: true }) orderId!: string | null;
   @Column('uuid') planId!: string;
   @Column('varchar', { length: 100 }) planName!: string;
   @Column('text', { nullable: true }) planDescription!: string | null;
